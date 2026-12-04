@@ -67,11 +67,27 @@ Read from the code on 2026-12-03. Use these exactly.
 - Tests pinning `"format": "json"`: `tests/test_league_scorecard_players_read.py`
   (`test_request_uses_the_players_prompt`, players read) and
   `tests/test_league_scorecard_read.py` (single read, must stay `"json"`).
+- `tests/test_theme_button_styles.py` pins the number of rules in `THEME_CSS`: never add a
+  rule to `THEME_CSS`.
+- `AppTest.from_file` resolves a relative path from the test file's folder: pass the absolute
+  page path. This Streamlit's AppTest has no `file_uploader` attribute: use `at.get("file_uploader")`.
 - pydantic is not a dependency yet (`pyproject.toml`, `requirements.txt`, `uv.lock`).
 
 ## Done
 
-Nothing yet.
+- Piece 1 (#88): `league_scorecard.py` has `_players_result_from_body(body)` (the read's parse
+  half, used by `_read_league_scorecard_players`), frozen `ScorecardReadTrace(model,
+  response_format, image_bytes, elapsed_seconds, raw_body, result)`,
+  `trace_scorecard_read(image_bytes, mime_type, *, model=None, timeout_seconds=120.0)` and
+  `trace_scorecard_reply(text)` (model `"pasted"`); both record `response_format` `"json"`.
+- `pages/7_🧪_Scorecard_Lab.py`: gate, `hero`, radio `Source` (`Upload an image`,
+  `Pick from scorecard_images`, `Paste reply JSON`), `Model`, `Timeout (seconds)`, button
+  `Read scorecard`; inside the button block it renders `**Model:**`, `**Response format:**`,
+  `**Image size:**`, `**Elapsed:**`, optional `**Failure reason:**` lines, `st.code(raw_body)`,
+  then per player `st.subheader(label)` and `st.table`s (fields, verification table, counts).
+- `theme.HIDDEN_PAGES_CSS` holds the sidebar rule; `inject_theme` writes `THEME_CSS + HIDDEN_PAGES_CSS`.
+  `pages/6_💾_API_Data.py` links to the Lab under its banner. Tests: `tests/test_scorecard_lab.py`
+  (`_lab()` AppTest helper with the absolute page path, `ollama_stub` fixture).
 
 ## Piece 1: Scorecard Lab page
 
@@ -142,7 +158,8 @@ The players request can send a JSON schema as Ollama's `format`, chosen by a set
   The read and `trace_scorecard_read` use it; `trace_scorecard_read` gains
   `response_format: str | None = None` (None = the setting).
 - Lab: a format radio (`schema`, `json`, default the setting) and a "Compare both"
-  button that runs both traces on the same image and shows them side by side.
+  button that runs both traces on the same image and shows them side by side; move the
+  page's trace rendering into one local function used by both. `trace_scorecard_reply` keeps `"json"`.
 - Update `test_request_uses_the_players_prompt` to expect the schema (default) and add
   a `json` case. Tests `tests/test_scorecard_schema_format.py`: setting values, payload
   per format, schema has holes `"1"`..`"18"`, compare runs two requests (AppTest).
