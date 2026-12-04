@@ -6,6 +6,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILE = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
 CI = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+README = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 DOCKERIGNORE = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8")
 REQUIRED_IGNORES = {".git", ".venv", "__pycache__", "*.pyc", ".pytest_cache", ".coverage", "coverage.xml", "tests",
                     "features", "sdlc", "docs", ".github", ".claude", ".devcontainer", ".streamlit/secrets.toml"}
@@ -109,3 +110,20 @@ def test_container_job_prints_logs_and_always_cleans_up():
     logs, remove = CONTAINER_STEPS["Print container logs on failure"], CONTAINER_STEPS["Remove container"]
     assert "if: failure()" in logs and "docker logs gco-ci" in logs
     assert "if: always()" in remove and "docker rm -f gco-ci" in remove
+
+
+def _section(text: str, title: str) -> str:
+    start = text.index(f"## {title}") + len(f"## {title}")
+    end = text.find("\n## ", start)
+    return text[start:end if end != -1 else len(text)]
+
+
+def test_readme_has_run_in_container_section():
+    assert "## Run in a container" in README and _section(README, "Run in a container").strip()
+
+
+def test_readme_documents_build_run_health_and_github_note():
+    section = _section(README, "Run in a container")
+    for part in ("docker build", "docker run", "secrets.toml", "/app/.streamlit/secrets.toml", "http://localhost:8501",
+                 "GITHUB_TOKEN", "nothing is saved to GitHub"):
+        assert part in section
