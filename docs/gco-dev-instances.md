@@ -92,6 +92,13 @@ Read from the code on 2026-12-04. Use these exactly.
   exit 2 on bad env; ends with `kubectl rollout status deployment/gco -n "$NAMESPACE" --timeout=300s`)
   and `scripts/gco-dev-down.sh` (`NAMESPACE`). Tests: `tests/test_gco_dev_platform.py` (fake `aws`/`kubectl`
   helpers `_fake`, `run_script_with_fake_kubectl`, `read_kubectl_calls`; needs `envsubst` on PATH).
+- Piece 3 (microservices-lab #60): `.github/workflows/gco-dev.yaml` (name `gco dev`; inputs
+  `action` up/down, `gco_ref`, `ttl_hours`; job `instance`; step names include `Resolve namespace`,
+  `Configure AWS credentials`, `Preflight cluster and gco ECR repository`, `Update kubeconfig`,
+  `Destroy instance`, `Summarise destroy`, `Validate up inputs` … `Smoke test instance`,
+  `Write job summary`; secrets only in `env:` blocks); `scripts/gco-dev-smoke.sh <base url>`
+  (`SMOKE_TIMEOUT_SECONDS` default 120). Tests: `tests/test_gco_dev_workflow.py` (`steps()`,
+  `run_text()`, a YAML parse test).
 
 ## Piece 1: gco container image
 
