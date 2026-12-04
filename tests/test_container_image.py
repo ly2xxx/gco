@@ -9,8 +9,8 @@ CI = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 README = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 DOCKERIGNORE = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8")
 REQUIRED_IGNORES = {".git", ".venv", "__pycache__", "*.pyc", ".pytest_cache", ".coverage", "coverage.xml", "tests",
-                    "features", "sdlc", "docs", ".github", ".claude", ".devcontainer", ".streamlit/secrets.toml", "secrets.toml",
-                    "**/secrets.toml"}
+                    "features", "sdlc", "docs", ".github", ".claude", ".devcontainer", ".streamlit/secrets.toml",
+                    "secrets.toml", "**/secrets.toml"}
 
 
 def _dockerignore_entries() -> set[str]:
