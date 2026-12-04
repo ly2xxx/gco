@@ -780,6 +780,23 @@ def read_league_scorecard_players(
     return result
 
 
+def _players_result_from_body(body: str) -> LeagueScorecardPlayersResult:
+    """The players result for one generate response body."""
+    parsed = parse_ollama_response(body)
+    if parsed is None:
+        log.warning("players read: unparseable response: %s", _explain_unparseable(body))
+        return LeagueScorecardPlayersResult([], "unparseable response")
+    try:
+        players = scorecard_player_entries(parsed)
+    except Exception as exc:
+        log.exception("players read: could not build players from %s: %r", _describe_parsed_shape(parsed), exc)
+        return LeagueScorecardPlayersResult([], "unparseable response")
+    if not players:
+        log.warning("players read: no labelled players in the reply: %s", _describe_parsed_shape(parsed))
+        return LeagueScorecardPlayersResult([], "no readable players")
+    return LeagueScorecardPlayersResult(players, pars=coerce_par_values(parsed.get("pars")))
+
+
 def _read_league_scorecard_players(
     image_bytes: bytes,
     mime_type: str | None,
@@ -799,19 +816,7 @@ def _read_league_scorecard_players(
     except Exception as exc:
         log.exception("players read: unexpected error %r", exc)
         return LeagueScorecardPlayersResult([], "service error")
-    parsed = parse_ollama_response(body)
-    if parsed is None:
-        log.warning("players read: unparseable response: %s", _explain_unparseable(body))
-        return LeagueScorecardPlayersResult([], "unparseable response")
-    try:
-        players = scorecard_player_entries(parsed)
-    except Exception as exc:
-        log.exception("players read: could not build players from %s: %r", _describe_parsed_shape(parsed), exc)
-        return LeagueScorecardPlayersResult([], "unparseable response")
-    if not players:
-        log.warning("players read: no labelled players in the reply: %s", _describe_parsed_shape(parsed))
-        return LeagueScorecardPlayersResult([], "no readable players")
-    return LeagueScorecardPlayersResult(players, pars=coerce_par_values(parsed.get("pars")))
+    return _players_result_from_body(body)
 
 
 # ---------------------------------------------------------------- session state
