@@ -36,8 +36,7 @@ redesign them.
 
 Read from the code on 2026-12-04. Use these exactly.
 
-- `pages/3_🏆_League.py` defines, and piece 1 moves to `scorecard_check.py`
-  unchanged: `SCORECARD_CHECK_LABEL = "逐洞核对 Hole-by-hole check"`,
+- `pages/3_🏆_League.py` defined (piece 1 moved them to `scorecard_check.py`): `SCORECARD_CHECK_LABEL = "逐洞核对 Hole-by-hole check"`,
   `SCORECARD_CHECK_COLUMN_WIDTH = 42`, and `SCORECARD_CHECK_INCOMPLETE` (copy the
   string exactly). Inside `if valid_player_selected:` it builds a text frame from
   `scorecard_verification_table(scorecard_read_result.pars,
@@ -60,7 +59,9 @@ Read from the code on 2026-12-04. Use these exactly.
   `st.code(raw_body)`, then per player `st.subheader`, `st.table`s and note captions;
   `_scorecard_image_names()` sorts by name; buttons "Read scorecard" and
   "Compare both" (`key="lab_compare_both"`); `_read(response_format)` traces the image.
-- AppTest (streamlit 1.68): images are `at.get("imgs")`, download buttons
+- `league_scorecard.py` has no module-level pandas or streamlit import; `_configured_value`
+  imports streamlit lazily to read secrets.
+- AppTest (streamlit 1.68): images are `at.get("image")` (`imgs` on older versions), download buttons
   `at.get("download_button")`, file uploaders `at.get("file_uploader")`.
   `at.dataframe[i].value` is the plain DataFrame even when a Styler was passed; the
   CSS is in `at.dataframe[i].proto.arrow_data.styler.styles`, one rule listing every
@@ -71,7 +72,18 @@ Read from the code on 2026-12-04. Use these exactly.
 
 ## Done
 
-Nothing yet.
+- Piece 1 (#111): `scorecard_check.py` holds `SCORECARD_CHECK_LABEL`, `SCORECARD_CHECK_COLUMN_WIDTH`,
+  `SCORECARD_CHECK_INCOMPLETE`, `SCORECARD_CHECK_DISAGREE_STYLE` and
+  `render_scorecard_check(st_module, label, pars, scores, gross)` (columns use
+  `column_config.Column(width=42)`; shading is a column-wise `Styler.apply`). The League page
+  calls it inside `if valid_player_selected:`. The Lab's `_render_trace(trace)` writes the summary
+  caption, `st.error(reason)`, notes or "No notes", `st.expander("Raw reply (<fmt>)")`, then per
+  player `render_scorecard_check(..., {"Par": pars}, {"Score": holes}, {"Score": gross})` and a
+  `"key value · ..."` caption of `{**found_fields, **counts}`. Buttons build a `traces` list;
+  Compare both currently renders the json and schema traces one after the other. The card shows in
+  `st.columns([1, 2])` as soon as it is chosen. Tests: `tests/test_scorecard_check.py`,
+  `tests/test_scorecard_check_shared_wiring.py`; Lab tests use `_captions(at)` and `_images(at)`
+  and the `real_png` fixture in `tests/test_scorecard_lab.py`.
 
 ## Piece 1: Shared check and card beside the read
 
