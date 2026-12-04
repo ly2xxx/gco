@@ -53,3 +53,18 @@ Deviations:
   read still never raises; the existing log lines are kept.
 - The integration tests share one two-player reply (`TWO_PLAYERS`) and a `_stub` helper; the
   failure test is parametrized over the two errors.
+
+## Phase 4: Show notes in the Scorecard Lab
+
+Status: done. Files: `pages/7_🧪_Scorecard_Lab.py`, `tests/test_scorecard_lab.py`.
+
+Under the player tables the Lab shows one caption per note, or one "No notes" caption,
+whenever the read kept at least one player.
+
+Commands:
+- `sdlc_stage.py verify --test-command "python -m pytest -q && behave --format progress" --feature 020-scorecard-lab-piece-2-typed-reply --phase 4 --full`: exit 0; whole suite 380 passed, 17 scenarios passed; phases 1-4 passed.
+
+Deviations:
+- The page had no `if result.players:` branch (the plan assumed one): the captions sit in a new
+  `if trace.result.players:` block after the player loop, written as
+  `for note in trace.result.notes or ["No notes"]`.

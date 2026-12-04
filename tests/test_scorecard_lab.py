@@ -264,3 +264,31 @@ def test_theme_css_hides_lab_sidebar_link():
 def test_api_data_page_links_to_lab_after_the_gate():
     source = (REPO_ROOT / "pages" / "6_💾_API_Data.py").read_text(encoding="utf-8")
     assert source.index("if not is_admin_user():") < source.index(LAB_LINK)
+
+
+ALICE = {"player": "Alice", "name": "Alice", "label": "Alice", "player_name": "Alice"}
+
+
+def _captions(at):
+    return [caption.value for caption in at.caption]
+
+
+def test_admin_paste_run_shows_one_caption_per_note(monkeypatch, stub_tables):
+    _no_network(monkeypatch)
+    reply = {"pars": {"1": 4}, "players": [
+        {**ALICE, "fields": {"definitely_unknown_field": "x"}, "hole_scores": {"bad-hole": 4}},
+    ]}
+    captions = _captions(_paste(_lab(), json.dumps(reply)))
+    assert captions[-2:] == [
+        "players[0].fields.definitely_unknown_field: 'x' dropped",
+        "players[0].hole_scores.bad-hole: 4 dropped",
+    ]
+    assert "No notes" not in captions
+
+
+def test_admin_paste_run_shows_no_notes_caption_when_no_notes(monkeypatch, stub_tables):
+    _no_network(monkeypatch)
+    reply = {"pars": {"1": 4}, "players": [{**ALICE, "fields": {}, "hole_scores": {"1": 4}}]}
+    captions = _captions(_paste(_lab(), json.dumps(reply)))
+    assert captions[-1] == "No notes"
+    assert captions.count("No notes") == 1
