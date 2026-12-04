@@ -81,6 +81,17 @@ Read from the code on 2026-12-04. Use these exactly.
   `/app/.streamlit/secrets.toml`, and checks health `ok` and `/` 200 (passed on GitHub Actions).
   A dev instance therefore needs only the image, a `secrets.toml` mount and port 8501; the
   image already contains `backup/` and `scorecard_images/` (about 80 MB).
+- Piece 2 (microservices-lab #53): Terraform `ecr_repositories` includes `gco` (lifecycle policy
+  keeps 30 images), node group uses `var.node_instance_type` (`t3.medium`) and `var.node_count` (1);
+  `scripts/verify-cluster.sh` reads `ECR_REPOSITORIES`; `scripts/gco-dev-namespace.sh <user>`;
+  `kubernetes/gco-dev.yaml` (Namespace labels, Deployment `gco` with read-only root filesystem,
+  init container `seed-backup` copying `/app/backup` into an emptyDir, emptyDirs at `/app/data`,
+  `/app/backup`, `/tmp`, Secret `gco-secrets` mounted with `subPath`, probes on `/_stcore/health`;
+  Service `gco` LoadBalancer 80→8501); `scripts/gco-dev-up.sh` (env `NAMESPACE OWNER EXPIRES_AT
+  GCO_IMAGE ADMIN_TOKEN`, optional `OLLAMA_API_KEY OLLAMA_MODEL`; rejects `"`, `\` and line breaks;
+  exit 2 on bad env; ends with `kubectl rollout status deployment/gco -n "$NAMESPACE" --timeout=300s`)
+  and `scripts/gco-dev-down.sh` (`NAMESPACE`). Tests: `tests/test_gco_dev_platform.py` (fake `aws`/`kubectl`
+  helpers `_fake`, `run_script_with_fake_kubectl`, `read_kubectl_calls`; needs `envsubst` on PATH).
 
 ## Piece 1: gco container image
 
