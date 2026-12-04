@@ -99,6 +99,11 @@ Read from the code on 2026-12-04. Use these exactly.
   `Write job summary`; secrets only in `env:` blocks); `scripts/gco-dev-smoke.sh <base url>`
   (`SMOKE_TIMEOUT_SECONDS` default 120). Tests: `tests/test_gco_dev_workflow.py` (`steps()`,
   `run_text()`, a YAML parse test).
+- Piece 4 (microservices-lab #66): `scripts/gco-dev-sweep.sh` (lists `-l app.kubernetes.io/part-of=gco-dev`,
+  deletes missing/non-numeric/expired or `ALL=1`, one `deleted`/`kept` line each);
+  `.github/workflows/gco-dev-sweep.yaml` (cron `17 * * * *`, no-op notice without a cluster); the
+  deploy.yaml destroy job runs `ALL=1 bash ./scripts/gco-dev-sweep.sh` before deleting the app;
+  README "Personal gco instances". Tests: `tests/test_gco_dev_sweep.py`.
 
 ## Piece 1: gco container image
 

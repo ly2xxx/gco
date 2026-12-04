@@ -57,9 +57,6 @@ jobs:
       idea: ${{ inputs.idea || github.event.issue.title || '' }}
       feature: ${{ inputs.feature }}
       start: ${{ inputs.start }}
-      # Epic gco-dev-instances: features start from and go into the epic branch.
-      # The epic's pull request into main removes this line.
-      base: epic/gco-dev-instances
       builder: ${{ inputs.builder }}
       model: ${{ vars.OLLAMA_MODEL || 'deepseek-v4-flash:cloud' }}
       think: ${{ vars.OLLAMA_THINK || '' }}
