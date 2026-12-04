@@ -74,7 +74,13 @@ Read from the code on 2026-12-04. Use these exactly.
 
 ## Done
 
-Nothing yet.
+- Piece 1 (gco #125): `Dockerfile` (python:3.11-slim, user `gco` uid/gid 1000 owns `/app`, port 8501,
+  `HEALTHCHECK` on `/_stcore/health`, `CMD streamlit run streamlit_app.py --server.port=8501
+  --server.address=0.0.0.0`); `.dockerignore` also drops `secrets.toml` anywhere in the context;
+  CI job `container` builds `gco:ci`, mounts only `ADMIN_TOKEN = "ci"` at
+  `/app/.streamlit/secrets.toml`, and checks health `ok` and `/` 200 (passed on GitHub Actions).
+  A dev instance therefore needs only the image, a `secrets.toml` mount and port 8501; the
+  image already contains `backup/` and `scorecard_images/` (about 80 MB).
 
 ## Piece 1: gco container image
 
