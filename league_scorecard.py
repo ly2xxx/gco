@@ -190,6 +190,17 @@ class LeagueScorecardPlayersResult:
     pars: dict[int, int] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class ScorecardReadTrace:
+    """One players read as the Scorecard Lab shows it."""
+    model: str
+    response_format: str
+    image_bytes: int
+    elapsed_seconds: float
+    raw_body: str
+    result: LeagueScorecardPlayersResult
+
+
 def normalize_field_name(name: object) -> str | None:
     """Map a raw extracted key (English, Chinese or a common alias) to its canonical field."""
     text = str(name).strip().casefold().replace("-", "_").replace(" ", "_").replace("／", "_")
@@ -780,6 +791,23 @@ def read_league_scorecard_players(
     return result
 
 
+def _players_result_from_body(body: str) -> LeagueScorecardPlayersResult:
+    """The players result for one generate response body."""
+    parsed = parse_ollama_response(body)
+    if parsed is None:
+        log.warning("players read: unparseable response: %s", _explain_unparseable(body))
+        return LeagueScorecardPlayersResult([], "unparseable response")
+    try:
+        players = scorecard_player_entries(parsed)
+    except Exception as exc:
+        log.exception("players read: could not build players from %s: %r", _describe_parsed_shape(parsed), exc)
+        return LeagueScorecardPlayersResult([], "unparseable response")
+    if not players:
+        log.warning("players read: no labelled players in the reply: %s", _describe_parsed_shape(parsed))
+        return LeagueScorecardPlayersResult([], "no readable players")
+    return LeagueScorecardPlayersResult(players, pars=coerce_par_values(parsed.get("pars")))
+
+
 def _read_league_scorecard_players(
     image_bytes: bytes,
     mime_type: str | None,
@@ -799,20 +827,43 @@ def _read_league_scorecard_players(
     except Exception as exc:
         log.exception("players read: unexpected error %r", exc)
         return LeagueScorecardPlayersResult([], "service error")
-    parsed = parse_ollama_response(body)
-    if parsed is None:
-        log.warning("players read: unparseable response: %s", _explain_unparseable(body))
-        return LeagueScorecardPlayersResult([], "unparseable response")
-    try:
-        players = scorecard_player_entries(parsed)
-    except Exception as exc:
-        log.exception("players read: could not build players from %s: %r", _describe_parsed_shape(parsed), exc)
-        return LeagueScorecardPlayersResult([], "unparseable response")
-    if not players:
-        log.warning("players read: no labelled players in the reply: %s", _describe_parsed_shape(parsed))
-        return LeagueScorecardPlayersResult([], "no readable players")
-    return LeagueScorecardPlayersResult(players, pars=coerce_par_values(parsed.get("pars")))
+    return _players_result_from_body(body)
 
+
+
+def trace_scorecard_read(
+    image_bytes: bytes,
+    mime_type: str | None,
+    *,
+    model: str | None = None,
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+) -> ScorecardReadTrace:
+    """Read one scorecard like ``read_league_scorecard_players``, keeping the settings, time and raw body. Never raises."""
+    model = model or _scorecard_model()
+
+    def trace(reason=None, body="", elapsed=0.0, result=None):
+        result = result or LeagueScorecardPlayersResult([], reason)
+        return ScorecardReadTrace(model, "json", len(image_bytes), elapsed, body, result)
+
+    if not image_bytes:
+        return trace("empty image")
+    if normalize_mime_type(mime_type, image_bytes) is None:
+        return trace("unsupported file type")
+    started = time.perf_counter()
+    try:
+        body = _post_ollama_generate(build_scorecard_players_payload(image_bytes, model=model), timeout_seconds)
+    except ScorecardRequestError as exc:
+        return trace(str(exc) or "service error", elapsed=time.perf_counter() - started)
+    except Exception:
+        return trace("service error", elapsed=time.perf_counter() - started)
+    return trace(body=body, elapsed=time.perf_counter() - started, result=_players_result_from_body(body))
+
+
+def trace_scorecard_reply(text: str) -> ScorecardReadTrace:
+    """Trace a pasted reply with no request: a whole Ollama body, or the model's own JSON."""
+    parsed = extract_json_object(text)
+    body = json.dumps({"response": text}) if parsed is not None and "response" not in parsed else text
+    return ScorecardReadTrace("pasted", "json", 0, 0.0, text, _players_result_from_body(body))
 
 # ---------------------------------------------------------------- session state
 
