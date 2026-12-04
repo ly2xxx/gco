@@ -30,3 +30,26 @@ Deviations:
   `"service error"`, as the read does. Same values as the plan's branches.
 - `trace_scorecard_reply` wraps the model's own JSON with `json.dumps({"response": text})`,
   which is the same string as the plan's `'{"response": ' + json.dumps(text) + '}'`.
+
+## Phase 3: Lab page, sidebar hiding and API Data link
+
+Status: done. Files: `pages/7_🧪_Scorecard_Lab.py`, `theme.py`, `pages/6_💾_API_Data.py`, `tests/test_scorecard_lab.py`.
+
+Added the admin-only, read-only Lab page (three sources, model and timeout inputs, the
+trace rendered only in the run the button is pressed), the CSS rule that hides its
+sidebar link on every page, and the link on the API Data page after its gate.
+
+Commands:
+- `sdlc_stage.py verify --test-command "python -m pytest -q && behave --format progress" --feature 019-scorecard-lab-piece-1-lab-page --phase 3 --full`: exit 0; whole suite 360 passed, 17 scenarios passed; phases 1-3 passed.
+
+Deviations:
+- The CSS rule is not inside `THEME_CSS`. The frozen `tests/test_theme_button_styles.py::test_non_button_rules_are_unchanged`
+  pins the number of `THEME_CSS` rules to feature 008's and failed with the rule added (44 != 43).
+  The rule is the `theme.HIDDEN_PAGES_CSS` `<style>` string, which `inject_theme` writes with
+  `THEME_CSS` in its one `markdown` call, so every page still hides the link.
+  `test_theme_css_hides_lab_sidebar_link` checks `inject_theme`'s output instead of `THEME_CSS`.
+- The page also shows the shared `hero` banner after the gate, like the API Data page.
+- The API Data link sits under that page's banner (still after the gate).
+- AppTests use the absolute page path (`AppTest.from_file` resolves relative paths from the
+  test file's folder), `default_timeout=30` instead of 5 for a cold runner, and
+  `at.get("file_uploader")`, since this Streamlit's AppTest has no `file_uploader` attribute.

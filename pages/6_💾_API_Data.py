@@ -30,6 +30,7 @@ if not is_admin_user():
 
 hero(st, "💾 Data API & Management", "Export and Import Application Data", "GCO 2026 Admin")
 show_flash(st)
+st.page_link("pages/7_🧪_Scorecard_Lab.py", label="Scorecard Lab", icon="🧪")
 
 state_data = export_app_state()
 json_string = json.dumps(state_data, ensure_ascii=False, indent=2)

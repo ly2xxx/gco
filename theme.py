@@ -222,9 +222,14 @@ button[kind="secondaryFormSubmit"]:hover {
 """
 
 
+# The Scorecard Lab is an admin page reached from the API Data page, so its sidebar link is hidden.
+# Kept out of THEME_CSS, whose rules tests/test_theme_button_styles.py pins.
+HIDDEN_PAGES_CSS = '<style>[data-testid="stSidebarNav"] li:has(a[href*="Scorecard_Lab"]) { display: none; }</style>'
+
+
 def inject_theme(st_module):
     """Call once per page: st_module is the imported streamlit."""
-    st_module.markdown(THEME_CSS, unsafe_allow_html=True)
+    st_module.markdown(THEME_CSS + HIDDEN_PAGES_CSS, unsafe_allow_html=True)
 
 
 def hero(st_module, title: str, subtitle: str = "", season: str = "2026赛季"):
