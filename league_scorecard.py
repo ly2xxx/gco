@@ -603,14 +603,49 @@ def build_scorecard_payload(image_bytes: bytes, *, model: str) -> dict[str, Any]
     }
 
 
-def build_scorecard_players_payload(image_bytes: bytes, *, model: str) -> dict[str, Any]:
-    """Request body for reading every player on one league scorecard."""
+def _hole_schema() -> dict[str, Any]:
+    return {"type": "object", "properties": {str(hole): {"type": "integer"} for hole in range(1, 19)}}
+
+
+def scorecard_players_schema() -> dict[str, Any]:
+    """JSON schema for Ollama's ``format``: the players reply ScorecardPlayersReply reads."""
+    return {
+        "type": "object",
+        "properties": {
+            "pars": _hole_schema(),
+            "players": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "label": {"type": "string"},
+                        "fields": {
+                            "type": "object",
+                            "properties": {
+                                key: {"type": "string" if key in ("date", "venue") else "integer"}
+                                for key in LEAGUE_SCORECARD_FIELD_KEYS
+                            },
+                        },
+                        "hole_scores": _hole_schema(),
+                    },
+                    "required": ["label"],
+                },
+            },
+        },
+        "required": ["players"],
+    }
+
+
+def build_scorecard_players_payload(
+    image_bytes: bytes, *, model: str, response_format: str = "json"
+) -> dict[str, Any]:
+    """Request body for reading every player on one league scorecard; "schema" sends the JSON schema."""
     return {
         "model": model,
         "prompt": SCORECARD_PLAYERS_PROMPT,
         "images": [base64.b64encode(image_bytes).decode("ascii")],
         "stream": False,
-        "format": "json",
+        "format": scorecard_players_schema() if response_format == "schema" else "json",
         "options": {"temperature": 0},
     }
 
