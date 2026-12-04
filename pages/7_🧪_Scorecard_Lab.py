@@ -3,7 +3,9 @@ GCO 2026 – Scorecard Lab
 Run the league scorecard reader on one card and check what the model read against the image.
 Admin only and read-only: nothing is saved, uploaded or kept between reruns.
 """
+import mimetypes
 import pathlib
+import re
 
 import streamlit as st
 
@@ -65,11 +67,22 @@ def _render_reads(traces: list[league_scorecard.ScorecardReadTrace]) -> None:
             st.caption(f"**{trace.response_format}** · {fields}" if compare else fields)
 
 
+_TIMESTAMP_RE = re.compile(r"(?<!\d)(\d{14})(?!\d)")  # the save time that ends a saved card's name
+
+
 def _scorecard_image_names() -> list[str]:
+    """Saved scorecard images, newest first by the last 14-digit timestamp in the name; undated last."""
     folder = pathlib.Path(league_scorecard.SCORECARD_IMAGES_DIR)
     if not folder.is_dir():
         return []
-    return sorted(path.name for path in folder.iterdir() if path.is_file())
+    names = [path.name for path in folder.iterdir()
+             if path.is_file() and path.suffix.lower() in league_scorecard.SCORECARD_IMAGE_SUFFIXES]
+
+    def newest_first(name: str) -> tuple[int, str]:
+        stamps = _TIMESTAMP_RE.findall(name)
+        return (-int(stamps[-1]) if stamps else 1, name)
+
+    return sorted(names, key=newest_first)
 
 
 source = st.radio("Source", ("Upload an image", "Pick from scorecard_images", "Paste reply JSON"))
@@ -85,7 +98,7 @@ selected_format = st.radio(
     key="lab_response_format",
 )
 
-image_bytes, mime_type, reply_text = b"", None, ""
+image_bytes, mime_type, reply_text, picked = b"", None, "", None
 if source == "Upload an image":
     uploaded = st.file_uploader("Scorecard image")
     if uploaded is not None:
@@ -93,8 +106,8 @@ if source == "Upload an image":
 elif source == "Pick from scorecard_images":
     names = _scorecard_image_names()
     if names:
-        selected = st.selectbox("Scorecard file", names)
-        image_bytes = (pathlib.Path(league_scorecard.SCORECARD_IMAGES_DIR) / selected).read_bytes()
+        picked = st.selectbox("Scorecard file (newest first)", names)
+        image_bytes = (pathlib.Path(league_scorecard.SCORECARD_IMAGES_DIR) / picked).read_bytes()
 else:
     reply_text = st.text_area("Reply JSON")
 
@@ -125,6 +138,8 @@ if image_bytes:
             st.image(image_bytes)
         except Exception as exc:  # a file Streamlit can't display must not stop the read
             st.warning(f"Cannot preview this file: {exc}")
+        if picked:  # a saved card can be downloaded; an upload is already on the admin's device
+            st.download_button("⬇️ Download", image_bytes, file_name=picked, mime=mimetypes.guess_type(picked)[0])
 else:
     results = st.container()
 with results:
