@@ -193,12 +193,16 @@ def test_admin_lab_defaults_and_source_choices(monkeypatch):
 
 
 def test_picker_lists_files_sorted(monkeypatch, tmp_path):
-    for name in ("b.jpg", "a.jpg"):
-        (tmp_path / name).write_bytes(JPEG)
+    names = ["new_20260101000000.png", "upper_20250701000000.PNG", "same_a_20250601000000.jpg",
+             "same_b_20250601000000.jpg", "old_20250101000000.png", "no_stamp.webp"]
+    for name in reversed(names):
+        (tmp_path / name).write_bytes(PNG)
+    (tmp_path / "notes_20270101000000.txt").write_text("not an image")
     monkeypatch.setattr(league_scorecard, "SCORECARD_IMAGES_DIR", str(tmp_path))
     at = _lab()
     at.radio[0].set_value("Pick from scorecard_images").run()
-    assert list(at.selectbox[0].options) == ["a.jpg", "b.jpg"]
+    assert at.selectbox[0].label == "Scorecard file (newest first)"
+    assert list(at.selectbox[0].options) == names
 
 
 def test_picker_missing_directory_renders_without_picker(monkeypatch, tmp_path):
@@ -250,7 +254,7 @@ def test_admin_page_before_button_renders_no_trace():
 
 def test_lab_source_has_no_writers_or_session_state():
     source = LAB_PAGE.read_text(encoding="utf-8")
-    for forbidden in ("save_scores", "github_upload_image", "st.session_state", "download_button", "open("):
+    for forbidden in ("save_scores", "github_upload_image", "st.session_state", "open("):
         assert forbidden not in source
 
 
@@ -332,3 +336,64 @@ def test_lab_trace_layout_has_no_legacy_markdown_or_tables():
     for legacy in ("st.subheader(", "st.table(", "**Model:**"):
         assert legacy not in source
     assert 'st.expander(f"Raw reply ({fmt})")' in source and "render_scorecard_check(" in source
+
+
+def _render_reads_source():
+    source = LAB_PAGE.read_text(encoding="utf-8")
+    start = source.index("def _render_reads(")
+    return source[start:source.index("\ndef ", start + 1)]
+
+
+def test_admin_paste_run_renders_one_score_row_without_shading(monkeypatch):
+    _no_network(monkeypatch)
+    at = _paste(_lab(), json.dumps({"players": [{"label": "Neo", "hole_scores": {"1": 4}}]}))
+    assert [list(frame.value.index) for frame in at.dataframe] == [["Par", "Score"]] * 2
+    assert not any(getattr(frame.proto.arrow_data, "styler", None) and frame.proto.arrow_data.styler.styles
+                   for frame in at.dataframe)
+
+
+def test_compare_both_prefixes_fields_captions(ollama_stub, one_image):
+    at = _lab()
+    at.radio[0].set_value("Pick from scorecard_images").run()
+    at.button[1].click().run()
+    assert [c for c in _captions(at) if c.endswith("net 2")] == ["**json** · net 2", "**schema** · net 2"]
+
+
+def test_render_reads_renders_headers_before_player_tables():
+    block = _render_reads_source()
+    assert block.index("for trace in traces:") < block.index("for index in range(player_count):")
+
+
+def test_render_reads_loops_to_max_player_count_and_joins_labels():
+    block = _render_reads_source()
+    loop = block[block.index("for index in range(player_count):"):]
+    assert "player_count = max(" in block and '" / ".join(labels)' in loop and "render_scorecard_check(" in loop
+
+
+def test_lab_compare_both_help_mentions_both_formats_and_shading():
+    source = LAB_PAGE.read_text(encoding="utf-8")
+    button = source[source.index('"Compare both"'):source.index(")", source.index("help="))]
+    assert "both formats" in button and "shades" in button and "disagree" in button
+
+
+def test_admin_picked_png_has_one_download_button(monkeypatch, tmp_path):
+    (tmp_path / "card_20260101000000.jpg").write_bytes(PNG)
+    monkeypatch.setattr(league_scorecard, "SCORECARD_IMAGES_DIR", str(tmp_path))
+    at = _lab()
+    at.radio[0].set_value("Pick from scorecard_images").run()
+    downloads = at.get("download_button")
+    assert len(downloads) == 1 and downloads[0].proto.label == "⬇️ Download"
+    assert downloads[0].proto.url.endswith(".jpg"), "served as image/jpeg, guessed from the name"
+    # AppTest doesn't expose the download's file name; the page passes the picked name.
+    assert "file_name=picked, mime=mimetypes.guess_type(picked)[0]" in LAB_PAGE.read_text(encoding="utf-8")
+    assert len(_images(at)) == 1 and not at.exception
+
+
+def test_admin_uploaded_png_has_no_download_button():
+    at = _lab()
+    uploader = at.get("file_uploader")[0]
+    if not hasattr(uploader, "set_value"):
+        pytest.skip("this Streamlit's AppTest can't drive st.file_uploader")
+    uploader.set_value(("card.png", PNG, "image/png")).run()
+    assert len(_images(at)) == 1
+    assert len(at.get("download_button")) == 0
