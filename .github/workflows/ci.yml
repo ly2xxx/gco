@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, feature/* ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, "epic/**" ]
 
 jobs:
   test:
