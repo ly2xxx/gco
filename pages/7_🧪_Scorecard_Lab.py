@@ -1,6 +1,6 @@
 """
 GCO 2026 – Scorecard Lab
-Run the league scorecard reader on one card and inspect what the model returned.
+Run the league scorecard reader on one card and check what the model read against the image.
 Admin only and read-only: nothing is saved, uploaded or kept between reruns.
 """
 import pathlib
@@ -9,6 +9,7 @@ import streamlit as st
 
 import league_scorecard
 from auth import is_admin_user
+from scorecard_check import render_scorecard_check
 from theme import inject_theme, hero
 
 st.set_page_config(page_title="Scorecard Lab", page_icon="🧪", layout="wide")
@@ -18,30 +19,27 @@ if not is_admin_user():
     st.error("Unauthorized: You need admin privileges to access this page.")
     st.stop()
 
-hero(st, "🧪 Scorecard Lab", "Run the scorecard reader and inspect its reply", "GCO 2026 Admin")
+hero(st, "🧪 Scorecard Lab", "Run the scorecard reader and check it against the card", "GCO 2026 Admin")
 
 
 def _render_trace(trace: league_scorecard.ScorecardReadTrace) -> None:
-    st.markdown(f"**Model:** {trace.model}")
-    st.markdown(f"**Response format:** {trace.response_format}")
-    st.markdown(f"**Image size:** {trace.image_bytes} bytes")
-    st.markdown(f"**Elapsed:** {trace.elapsed_seconds:.3f} seconds")
-    if trace.result.unavailable_reason is not None:
-        st.markdown(f"**Failure reason:** {trace.result.unavailable_reason}")
-    st.code(trace.raw_body, language="json")
-
-    pars = trace.result.pars
-    for player in trace.result.players:
-        st.subheader(player.label)
-        st.table([{"Field": key, "Value": value} for key, value in player.found_fields.items()])
-        st.table(league_scorecard.scorecard_verification_table(pars, player.hole_scores))
-        counts = league_scorecard.scorecard_score_type_counts(pars, player.hole_scores)
-        if counts is not None:
-            st.table([{"Score type": key, "Count": value} for key, value in counts.items()])
-    # What validation dropped from the reply, under the player tables.
-    if trace.result.players:
-        for note in trace.result.notes or ["No notes"]:
+    """How the request went, what validation dropped, the raw reply, then each player's check like the League page."""
+    fmt, result = trace.response_format, trace.result
+    st.caption(f"**{fmt}** · {trace.model} · {trace.image_bytes:,} bytes · {trace.elapsed_seconds:.1f} s")
+    if result.unavailable_reason is not None:
+        st.error(result.unavailable_reason)
+    if result.players:
+        for note in result.notes or ["No notes"]:
             st.caption(note)
+    with st.expander(f"Raw reply ({fmt})"):
+        st.code(trace.raw_body, language="json")
+    for player in result.players:
+        render_scorecard_check(
+            st, player.label, {"Par": result.pars}, {"Score": player.hole_scores},
+            {"Score": player.found_fields.get("gross")},
+        )
+        counts = league_scorecard.scorecard_score_type_counts(result.pars, player.hole_scores) or {}
+        st.caption(" · ".join(f"{key} {value}" for key, value in {**player.found_fields, **counts}.items()))
 
 
 def _scorecard_image_names() -> list[str]:
@@ -88,14 +86,21 @@ def _read(response_format: str) -> league_scorecard.ScorecardReadTrace:
 # A trace exists only in the run where a button is pressed.
 read_clicked = st.button("Read scorecard")
 compare_clicked = st.button("Compare both", key="lab_compare_both")
-if source == "Paste reply JSON":
-    if read_clicked or compare_clicked:  # a pasted reply is one trace, with no request
-        _render_trace(league_scorecard.trace_scorecard_reply(reply_text))
-elif read_clicked:
-    _render_trace(_read(selected_format))
-elif compare_clicked:
-    left, right = st.columns(2)
-    with left:
-        _render_trace(_read("json"))
-    with right:
-        _render_trace(_read("schema"))
+if source == "Paste reply JSON":  # a pasted reply is one trace, with no request
+    traces = [league_scorecard.trace_scorecard_reply(reply_text)] if read_clicked or compare_clicked else []
+else:
+    traces = [_read(selected_format)] if read_clicked else [_read("json"), _read("schema")] if compare_clicked else []
+
+# The card on the left as soon as it is chosen, the read beside it, like the League page.
+if image_bytes:
+    image_column, results = st.columns([1, 2])
+    with image_column:
+        try:
+            st.image(image_bytes)
+        except Exception as exc:  # a file Streamlit can't display must not stop the read
+            st.warning(f"Cannot preview this file: {exc}")
+else:
+    results = st.container()
+with results:
+    for trace in traces:
+        _render_trace(trace)
