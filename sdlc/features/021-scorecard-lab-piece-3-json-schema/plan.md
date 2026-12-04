@@ -1,127 +1,191 @@
-<!-- sdlc stage=plan model=deepseek-v4.1-flash:cloud from=intent.md,spec.md,docs/scorecard-lab.md#rules-for-every-piece,docs/scorecard-lab.md#facts-the-plan-must-not-guess,docs/scorecard-lab.md#done,docs/scorecard-lab.md#piece-3@084f790 -->
+<!-- sdlc stage=plan model=deepseek-v4.1-flash:cloud from=intent.md,spec.md,docs/scorecard-lab.md#rules-for-every-piece,docs/scorecard-lab.md#facts-the-plan-must-not-guess,docs/scorecard-lab.md#done,docs/scorecard-lab.md#piece-3@0a936b6 -->
 ## Approach
-The smallest change is to add a pure `scorecard_players_schema()` builder and a `_scorecard_format()` setting resolver in `league_scorecard.py`, thread an explicit `response_format` through the existing multi-player read and trace paths while leaving single-player and pasted replies on `"json"`, then extract the Lab’s existing trace rendering into one local `_render_trace()` and add a format radio plus an image-only `Compare both` branch that calls the same trace twice on the already-resolved image.
+
+Add `scorecard_players_schema()` and a `response_format` switch in `build_scorecard_players_payload`, then resolve the format once in `_scorecard_format()` and thread it through `read_league_scorecard_players` and a new `response_format` parameter on `trace_scorecard_read`, and finally move the Lab's trace rendering into one page-local function, add a format radio and a `Compare both` button that runs both traces on the same bytes and renders them in two columns. The smallest change is: schema + payload first (nothing else changes behaviour), then the setting and trace plumbing, then the Lab controls.
 
 ## Coverage
 
 | Done when (intent.md) | Spec behaviours | Phase |
 | :-- | :-- | :-- |
-| `scorecard_players_schema()` returns an object with `pars` (`"1"`..`"18"` integer), `players` (array of objects: required `label` string, `fields` object with the ten `LEAGUE_SCORECARD_FIELD_KEYS` keys — `date`, `venue` string and the rest integer — and `hole_scores` like `pars`), and `required: ["players"]`; every reply valid under it validates as `ScorecardPlayersReply`. | 1, 2, 3, 4, 5 | Phase 1 |
-| `build_scorecard_players_payload(..., response_format=...)` sends `"format": "json"` for `"json"` and `scorecard_players_schema()` for `"schema"`. | 6, 7, 8 | Phase 1 |
-| `_scorecard_format()` lowercases `OLLAMA_SCORECARD_FORMAT`, returns `"json"` or `"schema"`, and treats unset or any other value as `"schema"`; `read_league_scorecard_players` and `trace_scorecard_read` use it, `trace_scorecard_read` accepts `response_format: str | None = None` (None means the setting), and `trace_scorecard_reply` still records `"json"`. | 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 | Phase 1 |
-| The Lab has a format radio (`schema`, `json`, default the setting) and a "Compare both" button that runs both traces on the same image and shows them side by side; the page's trace rendering is one local function used by both paths. | 20, 21, 22, 23, 24 | Phase 2 |
-| The flake8 E302/E303 warnings around `trace_scorecard_read` are gone; `test_request_uses_the_players_prompt` expects the schema by default and has a `json` case, and `tests/test_scorecard_schema_format.py` covers setting values, payload per format, schema holes `"1"`..`"18"`, and Compare both issuing two requests under AppTest. | 25, 26, 27 | Phase 1 (25, 26, and schema/payload/setting parts of 27); Phase 2 (Compare both part of 27) |
-| The existing tests still pass. | 28 | Phase 2 (whole-suite final verification); Phase 1 and Phase 2 Verify blocks keep their slices green |
+| `scorecard_players_schema()` shape (`pars` `"1"`..`"18"`, `players` items with `label`/`fields`/`hole_scores`, `required: ["players"]`) and every schema-valid reply validates as `ScorecardPlayersReply` | 1, 2, 3, 4, 5 | Phase 1 |
+| `build_scorecard_players_payload(..., response_format=...)` sends `"json"` for `"json"` and `scorecard_players_schema()` for `"schema"` | 6, 7, 8 | Phase 1 |
+| `_scorecard_format()` lowercases the setting, defaults to `"schema"`; read and `trace_scorecard_read` use it; trace takes `response_format: str \| None = None`; `trace_scorecard_reply` keeps `"json"` | 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 | Phase 2 |
+| Lab format radio (`schema`, `json`, default the setting), `Compare both` running both traces on the same image, one local trace-rendering function used by both paths | 20, 21, 22, 23, 24 | Phase 3 |
+| E302/E303 gone around `trace_scorecard_read`; `test_request_uses_the_players_prompt` expects the schema by default plus a `json` case; `tests/test_scorecard_schema_format.py` covers setting values, payload per format, holes `"1"`..`"18"`, `Compare both` under AppTest | 25, 26, 27 | Phase 1 (payload/holes), Phase 2 (E302/E303 + `test_request_uses_the_players_prompt` + setting values), Phase 3 (`Compare both`) |
+| Existing tests still pass | 28 | Phase 1, Phase 2, Phase 3 (each Verify block is that phase's proof; the whole suite runs at final verification) |
 
-## Phase 1: Core schema and format selection
+## Phase 1: Schema and request format switch
+
 <!-- phase: 1 -->
-<!-- targets: league_scorecard.py, tests/test_league_scorecard_players_read.py, tests/test_scorecard_schema_format.py -->
-<!-- frozen: tests/test_league_scorecard_read.py, tests/test_scorecard_reply_models.py, tests/test_scorecard_lab.py, tests/test_theme_button_styles.py -->
+<!-- targets: league_scorecard.py, tests/test_scorecard_schema_format.py -->
+<!-- frozen: tests/test_league_scorecard_players_read.py, tests/test_league_scorecard_read.py, tests/test_scorecard_lab.py, tests/test_scorecard_reply_models.py, pages/7_🧪_Scorecard_Lab.py, pages/3_🏆_League.py -->
 
-**Goal:** `league_scorecard` exposes the schema builder and setting resolver, and the multi-player payload/read/trace honour an explicit format while single-player and pasted replies remain `"json"`.
+**Goal:** `scorecard_players_schema()` exists with the exact approved shape, and `build_scorecard_players_payload` returns it or `"json"` according to `response_format`, with unchanged behaviour everywhere else.
 
 **Changes:**
-- `league_scorecard.py`: add `def scorecard_players_schema() -> dict:` returning exactly:
-  ```python
-  def scorecard_players_schema() -> dict:
-      hole_schema = {
-          "type": "object",
-          "properties": {str(hole): {"type": "integer"} for hole in range(1, 19)},
-      }
-      field_schema = {
-          "type": "object",
-          "properties": {
-              key: {"type": "string" if key in ("date", "venue") else "integer"}
-              for key in LEAGUE_SCORECARD_FIELD_KEYS
-          },
-      }
-      return {
-          "type": "object",
-          "properties": {
-              "pars": hole_schema,
-              "players": {
-                  "type": "array",
-                  "items": {
-                      "type": "object",
-                      "properties": {
-                          "label": {"type": "string"},
-                          "fields": field_schema,
-                          "hole_scores": hole_schema,
-                      },
-                      "required": ["label"],
-                  },
-              },
-          },
-          "required": ["players"],
-      }
-  ```
-  Do not add `required` for `pars`, `fields`, or `hole_scores`; only `players` is required at top level and only `label` inside each player.
-- `league_scorecard.py`: change the signature to `def build_scorecard_players_payload(image_bytes: bytes, *, model: str, response_format: str = "json") -> dict[str, Any]:`. Keep the existing `"model"`, `"prompt": SCORECARD_PLAYERS_PROMPT`, `"images": [base64.b64encode(image_bytes).decode("ascii")]`, `"stream": False`, and `"options": {"temperature": 0}` values. Set `"format"` to `scorecard_players_schema()` when `response_format == "schema"`, otherwise `"json"`.
-- `league_scorecard.py`: add `def _scorecard_format() -> str:` using `_configured_value(("OLLAMA_SCORECARD_FORMAT",))`; return `"json"` only when the value is not `None` and `value.lower() == "json"`; return `"schema"` for unset, `"schema"`, or any other value. Do not strip whitespace.
-- `league_scorecard.py`: extend the private `_read_league_scorecard_players` helper with keyword-only `response_format: str = "json"` and pass it to the `build_scorecard_players_payload(...)` call. Preserve the existing empty-image and unsupported-MIME short-circuits before the builder so no request is sent.
-- `league_scorecard.py`: in `read_league_scorecard_players`, keep the public signature unchanged and call `_read_league_scorecard_players(..., response_format=_scorecard_format())`.
-- `league_scorecard.py`: change `trace_scorecard_read` to `def trace_scorecard_read(image_bytes: bytes, mime_type: str | None, *, model: str | None = None, timeout_seconds: float = 120.0, response_format: str | None = None) -> ScorecardReadTrace:`. Resolve `resolved_format = response_format if response_format is not None else _scorecard_format()`, pass `response_format=resolved_format` into `_read_league_scorecard_players`, and construct `ScorecardReadTrace(..., response_format=resolved_format, ...)`.
-- `league_scorecard.py`: leave `trace_scorecard_reply` unchanged; it must continue to construct its trace with `response_format="json"` regardless of `OLLAMA_SCORECARD_FORMAT`.
-- `league_scorecard.py`: fix the E302/E303 spacing around `trace_scorecard_read` by placing the top-level `def trace_scorecard_read(` with exactly two blank lines before it and no run of three or more blank lines.
-- `tests/test_league_scorecard_players_read.py`: update `test_request_uses_the_players_prompt` to accept `monkeypatch`, assert the first captured payload’s `"format"` is `scorecard_players_schema()` and its `"prompt"` is `SCORECARD_PLAYERS_PROMPT`, then monkeypatch `league_scorecard._scorecard_format` to return `"json"`, clear the fixture’s captured payload list, call `read_league_scorecard_players(...)` again, and assert the newly captured payload’s `"format" == "json"`.
-- `tests/test_scorecard_schema_format.py`: create the file with the core tests listed below. Use a fixture named `captured_payloads` that monkeypatches `league_scorecard._post_ollama_generate` with `def _fake_post(payload, timeout_seconds): captured_payloads.append(payload); return json.dumps({"response": json.dumps({"players": [{"label": "Alice"}]})})`. The fixture returns the list and pytest monkeypatch handles teardown automatically.
+- `league_scorecard.py`, immediately above `build_scorecard_players_payload`, add a private helper and the public schema builder (no new imports; the module already imports `Any`):
+  - `def _hole_schema() -> dict[str, Any]:` returns `{"type": "object", "properties": {str(hole): {"type": "integer"} for hole in range(1, 19)}}` (a fresh dict each call, so callers cannot mutate shared state).
+  - `def scorecard_players_schema() -> dict[str, Any]:` returns exactly:
+    ```python
+    {
+        "type": "object",
+        "properties": {
+            "pars": _hole_schema(),
+            "players": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "label": {"type": "string"},
+                        "fields": {
+                            "type": "object",
+                            "properties": {
+                                key: {"type": "string" if key in ("date", "venue") else "integer"}
+                                for key in LEAGUE_SCORECARD_FIELD_KEYS
+                            },
+                        },
+                        "hole_scores": _hole_schema(),
+                    },
+                    "required": ["label"],
+                },
+            },
+        },
+        "required": ["players"],
+    }
+    ```
+    `LEAGUE_SCORECARD_FIELD_KEYS` is the existing module-level constant already consumed by `scorecard_field_updates` / `_player_fields`; iterate it, never re-type the ten key names. Do not add `additionalProperties` anywhere.
+- `league_scorecard.py`, change the signature to `def build_scorecard_players_payload(image_bytes: bytes, *, model: str, response_format: str = "json") -> dict[str, Any]:` and set `"format": scorecard_players_schema() if response_format == "schema" else "json"` in the returned dict; every other key (`"model"`, `"prompt": SCORECARD_PLAYERS_PROMPT`, `"images": [<base64 of image_bytes>]`, `"stream": False`, `"options": {"temperature": 0}`) stays exactly as it is today. Anything other than `"schema"` therefore yields `"json"` (the current behaviour, and the documented default).
+- Leave `read_league_scorecard_players`, `_read_league_scorecard_players`, `trace_scorecard_read`, `trace_scorecard_reply` and all dataclasses/models untouched in this phase; the read path therefore still sends `"json"` and frozen tests keep passing.
+- `tests/test_scorecard_schema_format.py` (new file): import `from league_scorecard import LEAGUE_SCORECARD_FIELD_KEYS, ScorecardPlayersReply, build_scorecard_players_payload, scorecard_players_schema`; tests described below. This file is extended by later phases.
 
 **Definition of done:**
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_scorecard_players_schema_shape`: asserts top-level `required == ["players"]`, `pars["properties"]` keys equal `{str(i) for i in range(1, 19)}` and every `pars` property type is `"integer"`, player `required == ["label"]`, player `label` is `{"type": "string"}`, `fields["properties"]` keys equal `set(LEAGUE_SCORECARD_FIELD_KEYS)`, `date` and `venue` are `{"type": "string"}`, every other field is `{"type": "integer"}`, and `hole_scores["properties"]` matches the `pars` hole shape.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_schema_valid_replies_validate_as_scorecard_players_reply`: builds a full reply using `LEAGUE_SCORECARD_FIELD_KEYS` (`date`/`venue` strings, other fields integers), `pars` keys `"1"`..`"18"`, and one player with `label`, `fields`, `hole_scores`; asserts `ScorecardPlayersReply.model_validate(full_reply)` succeeds and `reply.players[0].label == "Alice"`. It also validates `{"players": [{"label": "Alice"}]}` and asserts success, proving omitted `pars`, `fields`, and `hole_scores` are allowed.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_build_scorecard_players_payload_formats`: with `image_bytes = b"image-bytes"` and `model = "test-model"`, asserts `response_format="json"` gives `payload["format"] == "json"`, `response_format="schema"` gives `payload["format"] == scorecard_players_schema()`, and omitting `response_format` gives `"json"`; for each payload assert `"model" == "test-model"`, `"prompt" == league_scorecard.SCORECARD_PLAYERS_PROMPT`, `"images" == [base64.b64encode(image_bytes).decode("ascii")]`, `"stream" is False`, and `"options" == {"temperature": 0}`.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_scorecard_format_defaults_to_schema`: monkeypatches `league_scorecard._configured_value` to return `None` and asserts `_scorecard_format() == "schema"`.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_scorecard_format_maps_values`: parametrized over `("json", "json")`, `("JSON", "json")`, `("Json", "json")`, `("schema", "schema")`, `("yaml", "schema")`, and `("", "schema")`; monkeypatches `league_scorecard._configured_value` to return the raw value and asserts `_scorecard_format() == expected`.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_read_league_scorecard_players_uses_resolved_format`: monkeypatches `league_scorecard._scorecard_format` to `"schema"`, calls `read_league_scorecard_players(b"image-bytes", "image/png")`, and asserts `captured_payloads[-1]["format"] == scorecard_players_schema()`; then clears the list, monkeypatches `_scorecard_format` to `"json"`, repeats, and asserts `captured_payloads[-1]["format"] == "json"`.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_trace_scorecard_read_respects_response_format_and_records_it`: calls `trace_scorecard_read(b"image-bytes", "image/png", response_format="json")` and asserts payload format `"json"` and `trace.response_format == "json"`; repeats with `"schema"` and asserts payload equals `scorecard_players_schema()` and `trace.response_format == "schema"`; then monkeypatches `league_scorecard._scorecard_format` to `"schema"`, calls with `response_format=None`, and asserts payload equals `scorecard_players_schema()` and `trace.response_format == "schema"`.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_trace_scorecard_reply_stays_json`: monkeypatches `league_scorecard._scorecard_format` to `"schema"`, calls `trace_scorecard_reply('{"players": [{"label": "Alice"}]}')`, and asserts `trace.response_format == "json"`.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_empty_and_unsupported_make_no_request_for_each_format`: asserts `read_league_scorecard_players(b"", None).unavailable_reason == "empty image"` and `trace_scorecard_read(b"", None, response_format="schema").result.unavailable_reason == "empty image"` with `captured_payloads == []`; then uses the same unsupported bytes/MIME pair as `tests/test_league_scorecard_players_read.py::test_unsupported_file_type_is_reported`, asserts both read and trace return `"unsupported file type"`, and asserts `captured_payloads == []`.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_trace_scorecard_read_definition_has_no_e302_e303_blank_lines`: reads `Path(league_scorecard.__file__).read_text(encoding="utf-8")`, asserts `"\n\n\ndef trace_scorecard_read(" in source`, and asserts `"\n\n\n\ndef trace_scorecard_read(" not in source`.
-- [ ] `tests/test_league_scorecard_players_read.py::test_request_uses_the_players_prompt`: updated as described above, proving the default request uses the schema and the `json` setting still sends `"json"`.
-- [ ] No additional CLI/server check: all Phase 1 behaviour is in-process and covered by the pytest assertions above.
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_schema_top_level_and_holes`: `schema = scorecard_players_schema()`; assert `schema["required"] == ["players"]`, `set(schema["properties"]) == {"pars", "players"}`, `schema["properties"]["pars"]["type"] == "object"`, and `list(schema["properties"]["pars"]["properties"]) == [str(i) for i in range(1, 19)]`; assert every value in `pars["properties"]` equals `{"type": "integer"}` (spec 1, 2).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_schema_player_items`: `item = scorecard_players_schema()["properties"]["players"]["items"]`; assert `scorecard_players_schema()["properties"]["players"]["type"] == "array"`, `item["required"] == ["label"]`, `item["properties"]["label"] == {"type": "string"}`, `len(LEAGUE_SCORECARD_FIELD_KEYS) == 10` and `set(item["properties"]["fields"]["properties"]) == set(LEAGUE_SCORECARD_FIELD_KEYS)`; assert `fields["properties"]["date"] == fields["properties"]["venue"] == {"type": "string"}` and every other key equals `{"type": "integer"}`; assert `item["properties"]["hole_scores"] == scorecard_players_schema()["properties"]["pars"]` (spec 3).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_replies_valid_under_the_schema_validate_as_scorecard_players_reply`: build two replies and call `ScorecardPlayersReply.model_validate(...)` on each with no exception, then assert `reply.players[0].label == "Alice"`: (a) minimal `{"players": [{"label": "Alice"}]}`; (b) full `{"pars": {"1": 4, "18": 5}, "players": [{"label": "Alice", "fields": {key: ("2026-01-01" if key == "date" else "GCO" if key == "venue" else 72) for key in LEAGUE_SCORECARD_FIELD_KEYS}, "hole_scores": {"1": 5}}]}` (spec 4, 5).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_payload_format_per_response_format`: `image = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16`; `default = build_scorecard_players_payload(image, model="m")`, `as_json = build_scorecard_players_payload(image, model="m", response_format="json")`, `as_schema = build_scorecard_players_payload(image, model="m", response_format="schema")`; assert `default["format"] == as_json["format"] == "json"`, `as_schema["format"] == scorecard_players_schema()`, and for each key in `("model", "prompt", "images", "stream", "options")` all three payloads hold equal values; also assert `as_json["model"] == "m"`, `as_json["stream"] is False`, `as_json["options"] == {"temperature": 0}` and `isinstance(as_json["images"], list) and len(as_json["images"]) == 1` (spec 6, 7, 8).
+- [ ] `python -m pytest tests/test_scorecard_schema_format.py -v` is green, and the untouched existing suite still passes (no shared fixture or module state is modified in this phase).
 
 **Verify:**
 ```bash
-python -m pytest tests/test_scorecard_schema_format.py tests/test_league_scorecard_players_read.py tests/test_league_scorecard_read.py tests/test_scorecard_lab.py -v
+python -m pytest tests/test_scorecard_schema_format.py -v
 ```
 
 **Attempt budget:** 3 failed attempts, then stop and revise this plan instead of retrying.
 
-## Phase 2: Lab format radio and Compare both
-<!-- phase: 2 -->
-<!-- targets: pages/7_🧪_Scorecard_Lab.py, tests/test_scorecard_schema_format.py -->
-<!-- frozen: league_scorecard.py, tests/test_league_scorecard_players_read.py, tests/test_league_scorecard_read.py, tests/test_scorecard_reply_models.py, tests/test_scorecard_lab.py, tests/test_theme_button_styles.py -->
+## Phase 2: Format setting and trace wiring
 
-**Goal:** The Lab lets an admin choose `schema` or `json`, runs one trace for `Read scorecard`, and runs exactly two traces on the same image for `Compare both`, rendering both through one local function side by side.
+<!-- phase: 2 -->
+<!-- targets: league_scorecard.py, tests/test_league_scorecard_players_read.py, tests/test_scorecard_schema_format.py, tests/test_scorecard_lab.py -->
+<!-- frozen: tests/test_league_scorecard_read.py, tests/test_scorecard_reply_models.py, pages/7_🧪_Scorecard_Lab.py, pages/3_🏆_League.py, theme.py, requirements.txt, pyproject.toml, uv.lock -->
+
+**Goal:** `_scorecard_format()` decides between `"schema"` and `"json"`, the players read and `trace_scorecard_read` send the resolved value, traces record it, `trace_scorecard_reply` still records `"json"`, and `league_scorecard.py` has no E302/E303 blank-line problem before `trace_scorecard_read`.
 
 **Changes:**
-- `pages/7_🧪_Scorecard_Lab.py`: import `_scorecard_format` and `ScorecardReadTrace` from `league_scorecard` if not already imported.
-- `pages/7_🧪_Scorecard_Lab.py`: add one page-local `def _render_trace(trace: ScorecardReadTrace) -> None:` above the page flow. Move the entire existing trace-rendering block into it unchanged: `**Model:**`, `**Response format:**`, `**Image size:**`, `**Elapsed:**`, optional `**Failure reason:**`, `st.code(trace.raw_body)`, then per player `st.subheader(label)` and the existing `st.table`s for fields, verification table, and score-type counts. Keep the piece-2 note rendering: one `st.caption` per note, or `"No notes"`, when players were read.
-- `pages/7_🧪_Scorecard_Lab.py`: immediately after the existing `Source` radio and near the existing `Model`/`Timeout (seconds)` controls, add:
+- `league_scorecard.py`, add after `_scorecard_model`:
   ```python
-  format_value = st.radio(
-      "Response format",
-      ["schema", "json"],
-      index=0 if _scorecard_format() == "schema" else 1,
-      key="scorecard_format",
-  )
+  def _scorecard_format() -> str:
+      value = _configured_value(("OLLAMA_SCORECARD_FORMAT",))
+      return "json" if (value or "").lower() == "json" else "schema"
   ```
-  The option values must be exactly `"schema"` and `"json"`, and the initial selection must be `_scorecard_format()`.
-- `pages/7_🧪_Scorecard_Lab.py`: render `Read scorecard` as today, and for `Source` in `{"Upload an image", "Pick from scorecard_images"}` also render a button labelled exactly `"Compare both"` adjacent to it. Do not render `Compare both` when `Source == "Paste reply JSON"`.
-- `pages/7_🧪_Scorecard_Lab.py`: when either `Read scorecard` or `Compare both` is clicked for an image source, resolve `image_bytes` and `mime_type` once from the same upload/picker selection and reuse those exact variables for every trace in that branch.
-- `pages/7_🧪_Scorecard_Lab.py`: in the single `Read scorecard` path, use `elif`/branching so exactly one of these runs: for paste, `trace = trace_scorecard_reply(pasted_text)`; for image sources, `trace = trace_scorecard_read(image_bytes, mime_type, model=model_value, timeout_seconds=timeout_value, response_format=format_value)`. Then call `_render_trace(trace)`.
-- `pages/7_🧪_Scorecard_Lab.py`: in the `Compare both` path, call `trace_scorecard_read` exactly twice with the same `image_bytes`, same `mime_type`, same `model_value`, and same `timeout_value`: first `response_format="json"`, then `response_format="schema"`. Render side by side with `left, right = st.columns(2)`, `with left: st.subheader("json"); _render_trace(json_trace)`, and `with right: st.subheader("schema"); _render_trace(schema_trace)`.
-- `tests/test_scorecard_schema_format.py`: extend the file with AppTest helpers and Lab tests. Add `PAGE = Path(__file__).resolve().parents[1] / "pages" / "7_🧪_Scorecard_Lab.py"` and `def _lab() -> AppTest:` that does `at = AppTest.from_file(str(PAGE)); at.secrets["ADMIN_TOKEN"] = "test-token"; at.query_params["admin"] = "test-token"; return at.run()`. Add `_format_radio(at)` returning the first `at.radio` whose `list(radio.options) == ["schema", "json"]`, `_button(at, label)` returning the first `at.button` with `button.label == label`, `_set_source(at, label)` selecting the `Source` radio and running, `_set_format(at, value)` selecting the format radio and running, and `_pick(at, filename="card.png")` selecting `Pick from scorecard_images`, running, selecting `filename` in the picker selectbox, and running.
-- `tests/test_scorecard_schema_format.py`: add a `one_image` fixture using `monkeypatch` and `tmp_path`: write `image_bytes = b"\x89PNG\r\n\x1a\n" + b"card"` to `tmp_path / "card.png"`, monkeypatch `league_scorecard.SCORECARD_IMAGES_DIR` to `str(tmp_path)`, and return `image_bytes`.
-- `tests/test_scorecard_schema_format.py`: add a `fake_trace` fixture that monkeypatches `league_scorecard.trace_scorecard_read` with `def _fake(image_bytes, mime_type, *, model=None, timeout_seconds=120.0, response_format=None): calls.append({"image_bytes": image_bytes, "mime_type": mime_type, "model": model, "timeout_seconds": timeout_seconds, "response_format": response_format}); return ScorecardReadTrace(model=model or "fake-model", response_format=response_format or "json", image_bytes=image_bytes, elapsed_seconds=0.01, raw_body='{"players": [{"label": "Alice"}]}', result=LeagueScorecardPlayersResult(players=[ScorecardPlayerEntry(index=0, label="Alice", found_fields={}, hole_scores={})], pars={}, notes=[]))`. The fixture returns `calls`; monkeypatch teardown is automatic and no threads or servers are started.
+  No `strip()`, no other accepted values: unset, empty, or any value that is not case-insensitively `"json"` returns `"schema"`.
+- `league_scorecard.py`, `read_league_scorecard_players`: keep the public signature. After the existing empty-image / unsupported-MIME guards, compute `resolved_format = _scorecard_format()` once and pass `response_format=resolved_format` to `build_scorecard_players_payload`. If the payload is built inside `_read_league_scorecard_players`, give that private helper a keyword-only parameter `response_format: str = "json"` and forward it; the empty-image and unsupported-MIME paths keep returning the existing `"empty image"` / `"unsupported file type"` results with no request.
+- `league_scorecard.py`, change to:
+  `def trace_scorecard_read(image_bytes: bytes, mime_type: str | None, *, model: str | None = None, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS, response_format: str | None = None) -> ScorecardReadTrace:`
+  Resolve `resolved_format = _scorecard_format() if response_format is None else response_format`, pass `response_format=resolved_format` to `build_scorecard_players_payload`, and construct `ScorecardReadTrace` with `response_format=resolved_format`. The empty-image and unsupported-MIME early returns keep their existing results but still record `resolved_format`. `ScorecardReadTrace` field definitions are unchanged.
+- `league_scorecard.py`, PEP 8: make the text immediately before `def trace_scorecard_read(` be exactly two blank lines (i.e. the source prefix before the `def` ends with `"\n\n\n"` and not `"\n\n\n\n"`), and remove any run of three or more blank lines (E303) introduced nearby. Change nothing else in the module's layout.
+- `tests/test_league_scorecard_players_read.py`, `test_request_uses_the_players_prompt`: keep the existing `ollama_stub` fixture and its payload-capture mechanism exactly as they are; add the `monkeypatch` parameter, start with `monkeypatch.delenv("OLLAMA_SCORECARD_FORMAT", raising=False)`, and assert the captured request now has `payload["prompt"] == SCORECARD_PLAYERS_PROMPT` and `payload["format"] == scorecard_players_schema()`; then set `monkeypatch.setenv("OLLAMA_SCORECARD_FORMAT", "json")`, run the read again and assert the newest captured `payload["format"] == "json"`. Import `scorecard_players_schema` in that module.
+- `tests/test_scorecard_lab.py`, minimal mechanical edit only: add `response_format="json"` to every existing `trace_scorecard_read(...)` call so the already-asserted recorded `response_format` (piece 1 pinned `"json"`) and payload `"format"` stay what those tests expect. Change no assertion and nothing else in the file.
+- `tests/test_scorecard_schema_format.py`, add a capture fixture and the setting/trace tests:
+  ```python
+  @pytest.fixture
+  def ollama_calls(monkeypatch):
+      calls: list[dict] = []
+      def _fake(payload, timeout_seconds):
+          calls.append(payload)
+          return json.dumps({"response": json.dumps({"players": [{"label": "Alice"}]})})
+      monkeypatch.setattr(league_scorecard, "_post_ollama_generate", _fake)
+      return calls
+  ```
+  (import `json`, `pytest`, `league_scorecard`). Tests listed under Definition of done.
 
 **Definition of done:**
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_lab_format_radio_defaults_to_setting`: parametrized over `setting` in `("schema", "json")`, monkeypatches `league_scorecard._scorecard_format` to return `setting`, creates `_lab()`, finds `_format_radio(at)`, asserts `list(radio.options) == ["schema", "json"]` and `radio.value == setting`.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_lab_read_scorecard_passes_selected_format`: sets `Source` to `Pick from scorecard_images`, picks `card.png`, sets the format radio to `"json"`, clicks `Read scorecard`, and asserts exactly one fake trace call with `response_format == "json"` and `image_bytes == one_image`.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_lab_compare_both_calls_json_and_schema_on_same_image`: sets `Source` to `Pick from scorecard_images`, picks `card.png`, clicks `Compare both`, and asserts exactly two fake trace calls in order `["json", "schema"]`; asserts both calls receive the same `image_bytes` equal to `one_image` and the same `mime_type`; asserts `[s.value for s in at.subheader].count("Alice") == 2`, proving both traces rendered through `_render_trace` side by side.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_lab_compare_both_not_rendered_for_paste`: sets `Source` to `Paste reply JSON`, asserts no button labelled `"Compare both"` exists, pastes `'{"players": [{"label": "Alice"}]}'`, clicks only `Read scorecard`, and asserts the fake trace read list is empty.
-- [ ] `tests/test_scorecard_schema_format.py`, test `test_lab_trace_rendering_is_one_local_function_used_by_both_paths`: reads `PAGE.read_text(encoding="utf-8")`, asserts `source.count("def _render_trace(") == 1`, and asserts `source.count("_render_trace(") >= 3` (definition plus single-read and compare-both call sites).
-- [ ] `tests/test_scorecard_lab.py` remains unchanged and passes, including the existing note-caption tests, after the rendering extraction.
+- [ ] `tests/test_scorecard_schema_format.py`, tests `test_scorecard_format_defaults_to_schema`, `test_scorecard_format_accepts_json_in_any_case` (`@pytest.mark.parametrize("value", ["json", "JSON", "Json", "jSoN"])`) and `test_scorecard_format_maps_other_values_to_schema` (`@pytest.mark.parametrize("value", ["", "yaml", "jsons", "schema "])`), all with `monkeypatch.delenv("OLLAMA_SCORECARD_FORMAT", raising=False)` first and `monkeypatch.setenv` where a value applies: assert `_scorecard_format()` is `"schema"`, `"json"`, and `"schema"` respectively (spec 9, 10, 11).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_read_uses_the_resolved_setting(ollama_calls, monkeypatch)`: with the env unset call `read_league_scorecard_players(PNG, "image/png")` and assert `ollama_calls[-1]["format"] == scorecard_players_schema()`; then `monkeypatch.setenv("OLLAMA_SCORECARD_FORMAT", "json")`, call again and assert `ollama_calls[-1]["format"] == "json"`; assert the first call's `"prompt"` is non-empty and the two calls' `"images"` are equal (spec 12, 13).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_trace_records_the_requested_format(ollama_calls, monkeypatch)`: `monkeypatch.delenv("OLLAMA_SCORECARD_FORMAT", raising=False)`; `trace_scorecard_read(PNG, "image/png", response_format="json")` gives `ollama_calls[-1]["format"] == "json"` and `trace.response_format == "json"`; `response_format="schema"` gives `ollama_calls[-1]["format"] == scorecard_players_schema()` and `trace.response_format == "schema"`; `response_format=None` gives `trace.response_format == "schema"` (the resolved setting) and the same payload `"format"` (spec 14, 15, 16).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_trace_reply_still_records_json(monkeypatch)`: `monkeypatch.setenv("OLLAMA_SCORECARD_FORMAT", "schema")`; `trace = trace_scorecard_reply("{\"players\": [{\"label\": \"Alice\"}]}")`; assert `trace.response_format == "json"` and `trace.model == "pasted"` (spec 17).
+- [ ] `tests/test_scorecard_schema_format.py`, tests `test_empty_image_and_unsupported_mime_make_no_request_for_each_format(ollama_calls)`: for `format` in `("json", "schema")`, `read_league_scorecard_players(b"", "image/png", timeout_seconds=1.0)` returns a result whose `unavailable_reason == "empty image"`, and `read_league_scorecard_players(PNG, "text/plain", timeout_seconds=1.0)` returns `"unsupported file type"`; the same two calls through `trace_scorecard_read(..., response_format=format)` give the same reasons with `trace.result.unavailable_reason` equal and `trace.raw_body == ""`; assert `ollama_calls == []` (spec 18, 19).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_trace_scorecard_read_has_pep8_blank_lines`: read `pathlib.Path(__file__).resolve().parents[1] / "league_scorecard.py"` as UTF-8 text, `prefix = source[: source.index("\ndef trace_scorecard_read(") + 1]`, assert `prefix.endswith("\n\n\n")` and `not prefix.endswith("\n\n\n\n")`; also assert `"\n\n\n\n" not in source` (no E303 anywhere in the file) (spec 25).
+- [ ] `tests/test_league_scorecard_players_read.py::test_request_uses_the_players_prompt` passes with the schema default assertion and the `json` case (spec 26).
+- [ ] The whole phase's Verify block is green, including the untouched `tests/test_scorecard_reply_models.py` and `tests/test_scorecard_lab.py`.
+
+**Verify:**
+```bash
+python -m pytest tests/test_scorecard_schema_format.py tests/test_league_scorecard_players_read.py tests/test_scorecard_lab.py tests/test_scorecard_reply_models.py -v
+```
+
+**Attempt budget:** 3 failed attempts, then stop and revise this plan instead of retrying.
+
+## Phase 3: Lab format radio and Compare both
+
+<!-- phase: 3 -->
+<!-- targets: pages/7_🧪_Scorecard_Lab.py, tests/test_scorecard_schema_format.py, tests/test_scorecard_lab.py -->
+<!-- frozen: league_scorecard.py, tests/test_league_scorecard_players_read.py, tests/test_league_scorecard_read.py, tests/test_scorecard_reply_models.py, pages/3_🏆_League.py, theme.py -->
+
+**Goal:** the Lab offers a `schema`/`json` format radio defaulting to `_scorecard_format()`, `Read scorecard` sends the selected value, and `Compare both` runs one `"json"` and one `"schema"` trace on the same image and renders both through the single page-local trace renderer.
+
+**Changes:**
+- `pages/7_🧪_Scorecard_Lab.py`, imports: add `_scorecard_format` (and `scorecard_players_schema` only if already imported names are grouped) to the existing `league_scorecard` import list, following the page's current import style (`from league_scorecard import ...` → extend that list; `import league_scorecard` → call `league_scorecard._scorecard_format()`).
+- `pages/7_🧪_Scorecard_Lab.py`, add one page-local renderer and move (do not rewrite) the trace-rendering body into it:
+  ```python
+  def _render_trace(trace: ScorecardReadTrace) -> None:
+      ...
+  ```
+  It contains exactly the statements currently inside the `Read scorecard` button block that render the trace: the `**Model:**`, `**Response format:**`, `**Image size:**`, `**Elapsed:**` markdown lines (keep the literal prefixes and f-string layout byte-identical), the optional `**Failure reason:**` line, `st.code(trace.raw_body)`, then per player `st.subheader(label)` plus the field / verification / score-count `st.table`s, and the one `st.caption` per note or `"No notes"` when players were read. There must be exactly one `st.subheader(` call site and exactly one `**Response format:**` literal left in the page file.
+- `pages/7_🧪_Scorecard_Lab.py`, add one page-local image helper by moving (not rewriting) the image acquisition currently inside the `Read scorecard` button block:
+  `def _selected_image(source: str) -> tuple[bytes, str | None] | None:` — returns `(image_bytes, mime_type)` computed exactly as the current code does for `Upload an image` and for `Pick from scorecard_images` (bytes plus the MIME the current code passes to `trace_scorecard_read`, `None` when the file type is unknown), and returns `None` when nothing usable is selected or `source == "Paste reply JSON"`.
+- `pages/7_🧪_Scorecard_Lab.py`, controls: directly after the existing `Timeout (seconds)` widget and before the `Read scorecard` button, render
+  ```python
+  _FORMAT_OPTIONS = ("schema", "json")
+  selected_format = st.radio(
+      "Response format",
+      _FORMAT_OPTIONS,
+      index=_FORMAT_OPTIONS.index(_scorecard_format()),
+      key="lab_response_format",
+  )
+  ```
+  and, immediately after the `Read scorecard` button, `st.button("Compare both", key="lab_compare_both")`. Placement after `Timeout (seconds)` keeps the existing `Source` radio at its current position in `at.radio`.
+- `pages/7_🧪_Scorecard_Lab.js`… i.e. the `Read scorecard` block becomes: `Paste reply JSON` → `_render_trace(trace_scorecard_reply(<existing pasted text>))`; the two image sources → `selected = _selected_image(source)`, keep the existing "no image selected" message when `selected is None`, otherwise `image_bytes, mime_type = selected` and `_render_trace(trace_scorecard_read(image_bytes, mime_type, model=<same model value the page passes today>, timeout_seconds=<same timeout value the page passes today>, response_format=selected_format))`. Exactly one `trace_scorecard_read` call per click.
+- `pages/7_🧪_Scorecard_Lab.py`, `Compare both` block:
+  ```python
+  if compare_clicked and source != "Paste reply JSON":
+      selected = _selected_image(source)
+      if selected is None:
+          st.info(<the same message the Read path shows when nothing is selected>)
+      else:
+          image_bytes, mime_type = selected
+          left, right = st.columns(2)
+          with left:
+              _render_trace(trace_scorecard_read(image_bytes, mime_type, model=..., timeout_seconds=..., response_format="json"))
+          with right:
+              _render_trace(trace_scorecard_read(image_bytes, mime_type, model=..., timeout_seconds=..., response_format="schema"))
+  ```
+  No `st.session_state`, no `data.py` call, no file write, and no new `THEME_CSS` rule.
+- `tests/test_scorecard_schema_format.py`, add AppTest coverage: a `_PAGE` constant `str((pathlib.Path(__file__).resolve().parents[1] / "pages" / "7_🧪_Scorecard_Lab.py"))`, a `_lab()` helper mirroring `tests/test_scorecard_lab.py::_lab` (`AppTest.from_file(_PAGE, default_timeout=30)`, `at.secrets["ADMIN_TOKEN"] = "test-token"`, `at.query_params["admin"] = "test-token"`, `at.run()`), and copies of `one_image`, `_pick`, `_paste`, `_markdown`, `stub_tables` and that file's `ollama_stub` fixture (same patching target `league_scorecard._post_ollama_generate`). The compare stub must answer by format so the two renders are distinguishable:
+  ```python
+  def _fake(payload, timeout_seconds):
+      calls.append(payload)
+      label = "json-player" if payload["format"] == "json" else "schema-player"
+      return json.dumps({"response": json.dumps({"players": [{"label": label}]})})
+  ```
+- `tests/test_scorecard_lab.py`, one narrowly scoped allowance: if `test_admin_lab_defaults_and_source_choices` selects the `Source` radio positionally or counts radios, change only that selection to locate it by label, e.g. `source = next(r for r in at.radio if r.label == "Source")`, keeping every assertion identical; change nothing else.
+
+**Definition of done:**
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_format_radio_defaults_to_the_setting(monkeypatch)`: `monkeypatch.delenv("OLLAMA_SCORECARD_FORMAT", raising=False)`; `radio = next(r for r in _lab().radio if r.label == "Response format")`; assert `list(radio.options) == ["schema", "json"]` and `radio.value == "schema"`; then `monkeypatch.setenv("OLLAMA_SCORECARD_FORMAT", "json")` and assert a freshly built `_lab()` yields `radio.value == "json"` (spec 20).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_read_sends_the_selected_format(...)` using `one_image` + `_pick`: select `"json"` on the format radio, click the `Read scorecard` button, `at.run()`; assert `len(calls) == 1` and `calls[0]["format"] == "json"`; repeat in a fresh `_lab()` with `"schema"` and assert `calls[0]["format"] == scorecard_players_schema()` (spec 21).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_compare_both_runs_two_traces_on_one_image(...)` using `one_image` + `_pick`: click `next(b for b in at.button if b.label == "Compare both")`, `at.run()`; assert `len(calls) == 2`, `{calls[0]["format"] == "json", calls[1]["format"] == "json"} == {True, False}`, `calls[0]["images"] == calls[1]["images"]`, `calls[0]["prompt"] == calls[1]["prompt"]`; assert `{"json-player", "schema-player"} <= {s.value for s in at.subheader}` so both traces went through the single renderer (spec 22, 23).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_compare_both_is_inert_for_paste_source(...)`: `_paste(at, "{\"players\": [{\"label\": \"Alice\"}]}")`, then click `Compare both`, `at.run()`; assert `calls == []` and the pasted single-trace render still shows `Alice` (spec 24).
+- [ ] `tests/test_scorecard_schema_format.py`, test `test_lab_page_renders_traces_through_one_function`: read the page file as UTF-8 text; assert `source.count("st.subheader(") == 1` and `source.count("**Response format:**") == 1` and `"st.button(\"Compare both\"" in source` (spec 23).
+- [ ] `tests/test_scorecard_lab.py` still passes unchanged apart from the allowed radio-selection change; `league_scorecard.py` is untouched in this phase.
 
 **Verify:**
 ```bash
@@ -131,20 +195,24 @@ python -m pytest tests/test_scorecard_schema_format.py tests/test_scorecard_lab.
 **Attempt budget:** 3 failed attempts, then stop and revise this plan instead of retrying.
 
 ## Risks
-- Changing the default multi-player format from `"json"` to `"schema"` can break tests or callers that pin the old default; Phase 1’s `test_read_league_scorecard_players_uses_resolved_format`, updated `test_request_uses_the_players_prompt`, and `tests/test_scorecard_lab.py` trace tests catch this.
-- The schema can fail to validate against `ScorecardPlayersReply` if a field key or hole key shape is wrong; Phase 1’s schema-shape and model-validation tests catch it.
-- `trace_scorecard_read` can resolve the setting twice or record a different `response_format` than the payload used; Phase 1’s trace tests assert both payload and trace value.
-- Extracting `_render_trace` can drop existing output, especially notes or per-player tables; Phase 2’s existing `tests/test_scorecard_lab.py` note tests and the new side-by-side subheader assertion catch it.
-- `Compare both` can issue one call, three calls, or use a different image/MIME than the single path; Phase 2’s `test_lab_compare_both_calls_json_and_schema_on_same_image` catches call count, order, image bytes, and MIME equality.
-- The paste flow can accidentally expose or execute `Compare both`; Phase 2’s paste test asserts the button is absent and no trace-read call occurs.
-- E302/E303 spacing around `trace_scorecard_read` can regress; Phase 1’s source-text blank-line test catches the exact two-blank-line shape.
+
+- **Schema/model drift:** if the schema allows a shape `ScorecardPlayersReply` rejects (e.g. `fields` values typed `string` where the model needs `int`, or a required member the model lacks), Phase 1's `test_replies_valid_under_the_schema_validate_as_scorecard_players_reply` fails; it validates both the minimal and the full reply through the real model.
+- **`LEAGUE_SCORECARD_FIELD_KEYS` shape:** the schema iterates the existing constant instead of re-typing keys; Phase 1's `test_schema_player_items` asserts it holds exactly ten keys and that `date`/`venue` are the only string ones, so a wrong constant surfaces immediately.
+- **Default flip breaks an existing test:** Phase 2 changes the read default to `"schema"`. `tests/test_league_scorecard_players_read.py::test_request_uses_the_players_prompt` is updated in the same phase; `tests/test_scorecard_lab.py` gets `response_format="json"` added to its existing trace calls so its piece-1 assertions stay true. Both files are in Phase 2's Verify block.
+- **Blank-line check is behavioural, not tool-based:** flake8 is only a dev dependency and is not installed by `uv pip install -r requirements.txt`, so Phase 2 proves E302/E303 with a source-text test on `league_scorecard.py`; the check stays valid after later phases because it re-reads the file.
+- **Second radio disturbs page tests:** the format radio is placed after `Timeout (seconds)` so the `Source` radio keeps its position; Phase 3's Verify runs `tests/test_scorecard_lab.py`, and the only permitted edit there is locating `Source` by label.
+- **`Compare both` reusing the wrong image:** Phase 3 asserts the two captured payloads have equal `"images"` and equal `"prompt"`, and that `Paste reply JSON` issues no request, so a stray upload/picker or a third call fails the phase.
+- **Refactor changes rendered text:** the renderer is moved, not rewritten, and `test_admin_page_shows_failure_reason`, `test_admin_paste_run_renders_players_without_network` and the note-caption tests in `tests/test_scorecard_lab.py` run in Phase 3.
 
 ## Open questions
-- The approved design does not name the format radio’s label/key or the page-local renderer. Assumed label `"Response format"`, key `"scorecard_format"`, and function `_render_trace(trace: ScorecardReadTrace) -> None`; tests find the radio by options `["schema", "json"]` and the button by label `"Compare both"`.
-- The exact placement of the new controls is not specified. Assumed the format radio sits immediately after the existing `Source` radio and near `Model`/`Timeout (seconds)`, with `Compare both` adjacent to `Read scorecard` only for image sources.
-- `build_scorecard_players_payload` behaviour for a `response_format` other than `"json"` or `"schema"` is not specified. Assumed any non-`"schema"` value falls back to `"json"`; `_scorecard_format()` never produces anything else.
-- `Compare both` under `Source = "Paste reply JSON"` is not specified. Assumed it is not rendered for paste, so the paste flow stays single-trace.
-- flake8 is not installed by the verify environment (`requirements.txt` does not include it). Phase 1 proves the E302/E303 cleanup with a source-text test; the code is formatted so a real `flake8 --select=E302,E303 league_scorecard.py` reports none.
+
+- `LEAGUE_SCORECARD_FIELD_KEYS` is named by the approved design but its definition is not in the facts block. Assumption: it is a module-level sequence of the ten string keys already used by `scorecard_field_updates` / `_player_fields`; the plan iterates it and the Phase 1 test imports it from `league_scorecard`.
+- Spec behaviour 28 says only `test_request_uses_the_players_prompt` needs updating. Assumption recorded here: `tests/test_scorecard_lab.py`'s piece-1 trace tests assert the recorded `response_format == "json"`; because Phase 2 makes `response_format=None` resolve to the setting, Phase 2 is permitted to add the explicit `response_format="json"` argument to those existing calls without changing their assertions. If that file turns out not to need it, the edit is a no-op.
+- `additionalProperties` is deliberately not set anywhere in the schema, since the approved design does not mention it and extra members (such as `notes`) must not be rejected.
+- `build_scorecard_players_payload` with a `response_format` other than `"json"`/`"schema"` is unspecified; it falls back to `"json"` (today's value), and `_scorecard_format()` guarantees the setting never produces anything else.
+- The widget label `"Response format"`, its key `"lab_response_format"`, the button key `"lab_compare_both"`, the renderer name `_render_trace` and the image helper `_selected_image` are page-local details the approved design leaves open; the tests select by the label `"Response format"` and the button label `Compare both`.
+- The exact user-facing message shown when no image is selected is not quoted in the facts; the plan requires `Compare both` to reuse the existing `Read scorecard` message verbatim rather than inventing new wording.
+- `Compare both` is rendered even when `Source` is `Paste reply JSON` but does nothing there (no trace call, no markdown), matching the assumption that the paste flow stays single-trace.
 
 ## Hand back
 When every phase is built and its Verify block passes:
