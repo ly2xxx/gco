@@ -167,5 +167,9 @@ The players request can send a JSON schema as Ollama's `format`, chosen by a set
   page's trace rendering into one local function used by both. `trace_scorecard_reply` keeps `"json"`.
 - Also fix the flake8 E302/E303 blank-line warnings around `trace_scorecard_read` (piece 1).
 - Update `test_request_uses_the_players_prompt` to expect the schema (default) and add
-  a `json` case. Tests `tests/test_scorecard_schema_format.py`: setting values, payload
+  a `json` case.
+  Also update `tests/test_scorecard_lab.py::test_trace_read_success_records_payload_and_trace`
+  to call `trace_scorecard_read(..., response_format="json")`: it pins a `"json"` payload, and the
+  default becomes the setting (`schema`). Both test files are targets of the phase that changes the default.
+  Tests `tests/test_scorecard_schema_format.py`: setting values, payload
   per format, schema has holes `"1"`..`"18"`, compare runs two requests (AppTest).
