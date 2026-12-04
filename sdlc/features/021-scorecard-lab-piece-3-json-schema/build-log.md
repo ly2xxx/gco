@@ -35,3 +35,27 @@ Deviations:
 - Also restored the blank line before the `session state` section comment (E302 on
   `apply_scorecard_updates`, from piece 1's insertion). The E305 on line 61 predates the epic.
 - The setting tests share a `no_setting` fixture; the trace test loops over the three formats.
+
+## Phase 3: Lab format radio and Compare both
+
+Status: done. Files: `pages/7_🧪_Scorecard_Lab.py`, `tests/test_scorecard_schema_format.py`.
+
+The Lab has a `Response format` radio (default the setting) and a `Compare both` button that
+runs a `json` and a `schema` trace on the same image side by side; every trace renders through
+one page-local `_render_trace`.
+
+Commands:
+- `sdlc_stage.py verify --test-command "python -m pytest -q && behave --format progress" --feature 021-scorecard-lab-piece-3-json-schema --phase 3 --full`: exit 0; whole suite 405 passed, 17 scenarios passed; phases 1-3 passed.
+- `flake8 --max-line-length=127` on the changed page and tests: clean.
+
+Deviations:
+- No `_selected_image` helper: the page already reads the image bytes and MIME once, before the
+  buttons, and both buttons use them through a small local `_read(response_format)`. With no image
+  selected, a trace reports "empty image" (no request), as the Read path always has; the page
+  never had a separate "no image selected" message.
+- With `Paste reply JSON`, either button renders the one pasted trace with no request (spec 24:
+  the paste flow stays single-trace). This is what makes the plan's paste-then-Compare test
+  still show `Alice`.
+- `tests/test_scorecard_lab.py` needed no change: the `Source` radio is still `at.radio[0]`.
+- The page tests import `LAB_PAGE`, `_lab` and `_paste` from `tests/test_scorecard_lab.py` instead
+  of copying them, and use a local `one_image` fixture (a PNG) and a `format_calls` stub.
