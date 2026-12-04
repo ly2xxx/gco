@@ -332,3 +332,41 @@ def test_lab_trace_layout_has_no_legacy_markdown_or_tables():
     for legacy in ("st.subheader(", "st.table(", "**Model:**"):
         assert legacy not in source
     assert 'st.expander(f"Raw reply ({fmt})")' in source and "render_scorecard_check(" in source
+
+
+def _render_reads_source():
+    source = LAB_PAGE.read_text(encoding="utf-8")
+    start = source.index("def _render_reads(")
+    return source[start:source.index("\ndef ", start + 1)]
+
+
+def test_admin_paste_run_renders_one_score_row_without_shading(monkeypatch):
+    _no_network(monkeypatch)
+    at = _paste(_lab(), json.dumps({"players": [{"label": "Neo", "hole_scores": {"1": 4}}]}))
+    assert [list(frame.value.index) for frame in at.dataframe] == [["Par", "Score"]] * 2
+    assert not any(getattr(frame.proto.arrow_data, "styler", None) and frame.proto.arrow_data.styler.styles
+                   for frame in at.dataframe)
+
+
+def test_compare_both_prefixes_fields_captions(ollama_stub, one_image):
+    at = _lab()
+    at.radio[0].set_value("Pick from scorecard_images").run()
+    at.button[1].click().run()
+    assert [c for c in _captions(at) if c.endswith("net 2")] == ["**json** · net 2", "**schema** · net 2"]
+
+
+def test_render_reads_renders_headers_before_player_tables():
+    block = _render_reads_source()
+    assert block.index("for trace in traces:") < block.index("for index in range(player_count):")
+
+
+def test_render_reads_loops_to_max_player_count_and_joins_labels():
+    block = _render_reads_source()
+    loop = block[block.index("for index in range(player_count):"):]
+    assert "player_count = max(" in block and '" / ".join(labels)' in loop and "render_scorecard_check(" in loop
+
+
+def test_lab_compare_both_help_mentions_both_formats_and_shading():
+    source = LAB_PAGE.read_text(encoding="utf-8")
+    button = source[source.index('"Compare both"'):source.index(")", source.index("help="))]
+    assert "both formats" in button and "shades" in button and "disagree" in button

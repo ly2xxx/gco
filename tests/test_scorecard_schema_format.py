@@ -15,6 +15,7 @@ from league_scorecard import (
     trace_scorecard_read,
     trace_scorecard_reply,
 )
+from scorecard_check import SCORECARD_CHECK_DISAGREE_STYLE
 from test_scorecard_lab import LAB_PAGE, _lab, _paste  # the Lab page helpers
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
@@ -202,8 +203,9 @@ def test_compare_both_runs_two_traces_on_one_image(format_calls, one_image):
     assert {call["format"] == "json" for call in format_calls} == {True, False}
     assert format_calls[0]["images"] == format_calls[1]["images"]
     assert format_calls[0]["prompt"] == format_calls[1]["prompt"]
-    checks = {caption.value for caption in at.caption if "Hole-by-hole check" in caption.value}
-    assert checks == {"逐洞核对 Hole-by-hole check · json-player", "逐洞核对 Hole-by-hole check · schema-player"}
+    checks = [caption.value for caption in at.caption if "Hole-by-hole check" in caption.value]
+    assert checks == ["逐洞核对 Hole-by-hole check · json-player / schema-player"]
+    assert [list(frame.value.index) for frame in at.dataframe] == [["Par", "json", "schema"]] * 2
 
 
 def test_compare_both_is_inert_for_paste_source(format_calls):
@@ -216,6 +218,79 @@ def test_compare_both_is_inert_for_paste_source(format_calls):
 def test_lab_page_renders_traces_through_one_function():
     source = LAB_PAGE.read_text(encoding="utf-8")
     assert source.count("render_scorecard_check(") == 1
+    assert source.count("def _render_reads(") == 1 and "_render_trace" not in source
+    assert "    _render_reads(traces)" in source  # one render site: the buttons only choose the traces
     for legacy in ("st.subheader(", "st.table(", "**Model:**"):
         assert legacy not in source
-    assert 'st.button("Compare both"' in source
+    assert 'st.button(\n    "Compare both", key="lab_compare_both"' in source
+
+
+# ---------------------------------------------------------------- Compare both: one table per player
+
+def _holes(*values):
+    return {str(hole): value for hole, value in zip(range(1, 19), values)}
+
+
+def _replies(monkeypatch, json_reply, schema_reply):
+    """Answer the json request with one reply and the schema request with the other."""
+    def _fake(payload, timeout_seconds):
+        reply = json_reply if payload["format"] == "json" else schema_reply
+        return json.dumps({"response": json.dumps(reply)})
+
+    monkeypatch.setattr(league_scorecard, "_post_ollama_generate", _fake)
+
+
+def _card(pars, scores):
+    return {"pars": _holes(*pars), "players": [{"label": "Alice", "hole_scores": _holes(*scores)}]}
+
+
+def _compare(one_image):
+    at = _lab()
+    _radio(at, "Source").set_value("Pick from scorecard_images")
+    return _button(at, "Compare both").click().run()
+
+
+def _styles(at):
+    """Each check table's shaded cells, as the Styler CSS ("" for a plain table)."""
+    return [getattr(getattr(frame.proto.arrow_data, "styler", None), "styles", "") for frame in at.dataframe]
+
+
+def test_compare_both_equal_reads_have_one_par_row_and_no_shading(monkeypatch, one_image):
+    card = _card([4] * 18, [5] * 18)
+    _replies(monkeypatch, card, card)
+    at = _compare(one_image)
+    assert [list(frame.value.index) for frame in at.dataframe] == [["Par", "json", "schema"]] * 2
+    assert not any(SCORECARD_CHECK_DISAGREE_STYLE.split(": ")[1] in css for css in _styles(at))
+
+
+def test_compare_both_shades_exactly_disagreeing_score_cells(monkeypatch, one_image):
+    _replies(monkeypatch, _card([4] * 18, [5] * 18), _card([4] * 18, [4] + [5] * 17))
+    front, back = _styles(_compare(one_image))
+    for cell in ("row1_col0", "row2_col0", "row1_col9", "row2_col9"):  # hole 1 and Out
+        assert cell in front
+    assert "row1_col10" in back and "row2_col10" in back  # Total
+    assert "row0_col" not in front + back and "_col1," not in front and "_col9" not in back
+
+
+def test_compare_both_different_pars_render_two_par_rows(monkeypatch, one_image):
+    _replies(monkeypatch, _card([4] * 18, [5] * 18), _card([5] * 18, [5] * 18))
+    front, back = (frame.value for frame in _compare(one_image).dataframe)
+    assert list(front.index) == list(back.index) == ["Par (json)", "Par (schema)", "json", "schema"]
+    assert set(front.loc["Par (json)"][:9]) == {"4"} and set(front.loc["Par (schema)"][:9]) == {"5"}
+
+
+def test_compare_both_player_missing_from_one_read_gets_a_dash_row(monkeypatch, one_image):
+    two = {"players": [{"label": "Alice", "hole_scores": _holes(*[5] * 18)}, {"label": "Bob"}]}
+    _replies(monkeypatch, two, {"players": [{"label": "Alice", "hole_scores": _holes(*[5] * 18)}]})
+    at = _compare(one_image)
+    bob = at.dataframe[2].value
+    assert set(bob.loc["schema"]) == {"-"}
+    assert "逐洞核对 Hole-by-hole check · Bob" in [caption.value for caption in at.caption]
+
+
+def test_read_scorecard_renders_one_score_row_without_shading(format_calls, one_image):
+    at = _lab()
+    _radio(at, "Source").set_value("Pick from scorecard_images")
+    _button(at, "Read scorecard").click().run()
+    assert [list(frame.value.index) for frame in at.dataframe] == [["Par", "Score"]] * 2
+    assert _styles(at) == ["", ""]
