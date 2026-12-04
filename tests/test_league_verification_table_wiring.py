@@ -27,8 +27,8 @@ def test_read_result_is_stored_and_rendered_beside_image_before_save():
     block = _block()
     assert block.count("st.columns(") == 1
     assert "with scorecard_image_column:" in block and "with scorecard_table_column:" in block
-    assert block.index("st.image(") < block.index("st.dataframe(")
-    assert "scorecard_verification_table(" in block and "VERIFICATION_TABLE_COLUMNS" in block
+    assert block.index("st.image(") < block.index("render_scorecard_check(")
+    assert "st.dataframe(" not in block and "scorecard_verification_table(" not in block
     assert SOURCE.index('with st.form("league_score_form")') < SOURCE.index(START), "inside the form, above Save"
 
 
@@ -36,19 +36,21 @@ def test_invalid_selection_keeps_image_and_skips_dataframe():
     block = _block()
     lines = block.splitlines()
     guard = next(line for line in lines if line.strip() == "if valid_player_selected:")
-    frames = [line for line in lines if "st.dataframe(" in line]
-    assert block.index("st.image(") < block.index("if valid_player_selected:") < block.index("st.dataframe(")
+    calls = [line for line in lines if "render_scorecard_check(" in line]
+    assert block.index("st.image(") < block.index("if valid_player_selected:") < block.index("render_scorecard_check(")
     indent = lambda line: len(line) - len(line.lstrip())  # noqa: E731
-    assert frames and all(indent(line) > indent(guard) for line in frames)
+    assert calls and all(indent(line) > indent(guard) for line in calls)
+    assert "st.dataframe(" not in block
     assert "any(" in block and 'getattr(player, "index", None) == selected_player_index' in block
 
 
 def test_table_uses_stored_result_not_score_form_keys():
     block = _block()
-    start = block.index("scorecard_verification_table(")
-    call = block[start:block.index("\n", block.index("selected_player_hole_scores(", start))]
-    assert "scorecard_read_result.pars" in call
-    assert "selected_player_hole_scores(scorecard_read_result, selected_player_index)" in call
+    start = block.index("render_scorecard_check(")
+    call = block[start:block.index("\n", block.index('_picked.found_fields.get("gross")', start))]
+    for part in ("_picked.label", "scorecard_read_result.pars",
+                 "selected_player_hole_scores(scorecard_read_result, selected_player_index)"):
+        assert part in call
     assert "st.session_state" not in call
     for key in ("date", "venue", "net", "gross", "stableford", "eagles", "birdies", "pars", "bogeys",
                 "double_bogeys_or_worse"):
