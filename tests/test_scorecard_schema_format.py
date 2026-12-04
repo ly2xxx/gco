@@ -15,6 +15,7 @@ from league_scorecard import (
     trace_scorecard_read,
     trace_scorecard_reply,
 )
+from test_scorecard_lab import LAB_PAGE, _lab, _paste  # the Lab page helpers
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
@@ -144,3 +145,75 @@ def test_trace_scorecard_read_has_pep8_blank_lines():
     prefix = source[: source.index("\ndef trace_scorecard_read(") + 1]
     assert prefix.endswith("\n\n\n") and not prefix.endswith("\n\n\n\n")
     assert "\n\n\n\n" not in source
+
+
+# ---------------------------------------------------------------- the Lab page
+
+@pytest.fixture
+def one_image(monkeypatch, tmp_path):
+    (tmp_path / "one.png").write_bytes(PNG)
+    monkeypatch.setattr(league_scorecard, "SCORECARD_IMAGES_DIR", str(tmp_path))
+
+
+@pytest.fixture
+def format_calls(monkeypatch):
+    """Answer each request with a player named after its format, so two renders differ."""
+    calls: list[dict] = []
+
+    def _fake(payload, timeout_seconds):
+        calls.append(payload)
+        label = "json-player" if payload["format"] == "json" else "schema-player"
+        return json.dumps({"response": json.dumps({"players": [{"label": label}]})})
+
+    monkeypatch.setattr(league_scorecard, "_post_ollama_generate", _fake)
+    return calls
+
+
+def _radio(at, label):
+    return next(radio for radio in at.radio if radio.label == label)
+
+
+def _button(at, label):
+    return next(button for button in at.button if button.label == label)
+
+
+def test_format_radio_defaults_to_the_setting(no_setting):
+    radio = _radio(_lab(), "Response format")
+    assert (list(radio.options), radio.value) == (["schema", "json"], "schema")
+    no_setting.setenv("OLLAMA_SCORECARD_FORMAT", "json")
+    assert _radio(_lab(), "Response format").value == "json"
+
+
+@pytest.mark.parametrize("chosen", ["json", "schema"])
+def test_read_sends_the_selected_format(format_calls, one_image, chosen):
+    at = _lab()
+    _radio(at, "Source").set_value("Pick from scorecard_images")
+    _radio(at, "Response format").set_value(chosen)
+    _button(at, "Read scorecard").click().run()
+    assert len(format_calls) == 1
+    assert format_calls[0]["format"] == ("json" if chosen == "json" else scorecard_players_schema())
+
+
+def test_compare_both_runs_two_traces_on_one_image(format_calls, one_image):
+    at = _lab()
+    _radio(at, "Source").set_value("Pick from scorecard_images")
+    _button(at, "Compare both").click().run()
+    assert len(format_calls) == 2
+    assert {call["format"] == "json" for call in format_calls} == {True, False}
+    assert format_calls[0]["images"] == format_calls[1]["images"]
+    assert format_calls[0]["prompt"] == format_calls[1]["prompt"]
+    assert {"json-player", "schema-player"} <= {subheader.value for subheader in at.subheader}
+
+
+def test_compare_both_is_inert_for_paste_source(format_calls):
+    at = _paste(_lab(), '{"players": [{"label": "Alice"}]}')
+    _button(at, "Compare both").click().run()
+    assert format_calls == []
+    assert "Alice" in [subheader.value for subheader in at.subheader]
+
+
+def test_lab_page_renders_traces_through_one_function():
+    source = LAB_PAGE.read_text(encoding="utf-8")
+    assert source.count("st.subheader(") == 1
+    assert source.count("**Response format:**") == 1
+    assert 'st.button("Compare both"' in source
