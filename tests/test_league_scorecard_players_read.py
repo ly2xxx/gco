@@ -5,7 +5,7 @@ import json
 import pytest
 
 import league_scorecard
-from league_scorecard import read_league_scorecard_players
+from league_scorecard import read_league_scorecard_players, scorecard_players_schema
 
 JPEG = b"\xff\xd8\xff" + b"\x00" * 32
 
@@ -42,18 +42,23 @@ def test_reads_every_player_from_one_card(ollama_stub):
     assert result.players[1].found_fields == {"gross": 80}
 
 
-def test_request_uses_the_players_prompt(ollama_stub):
+def test_request_uses_the_players_prompt(ollama_stub, monkeypatch):
+    monkeypatch.delenv("OLLAMA_SCORECARD_FORMAT", raising=False)
     ollama_stub["body"] = _players_body([{"label": "Neo", "fields": {"net": 2}}])
     read_league_scorecard_players(JPEG, "image/jpeg")
     payload = ollama_stub["payloads"][0]
     assert payload["prompt"] == league_scorecard.SCORECARD_PLAYERS_PROMPT
-    assert payload["format"] == "json"
+    assert payload["format"] == scorecard_players_schema()
     assert payload["stream"] is False
     assert payload["images"] == [base64.b64encode(JPEG).decode("ascii")]
     assert ollama_stub["timeouts"][0] == league_scorecard.DEFAULT_TIMEOUT_SECONDS
 
     read_league_scorecard_players(JPEG, "image/jpeg", timeout_seconds=5.0)
     assert ollama_stub["timeouts"][1] == 5.0
+
+    monkeypatch.setenv("OLLAMA_SCORECARD_FORMAT", "json")
+    read_league_scorecard_players(JPEG, "image/jpeg")
+    assert ollama_stub["payloads"][-1]["format"] == "json"
 
 
 def test_empty_image_is_reported(ollama_stub):

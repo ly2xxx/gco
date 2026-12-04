@@ -39,7 +39,7 @@ def ollama_stub(monkeypatch):
 
 def test_trace_read_success_records_payload_and_trace(monkeypatch, ollama_stub):
     monkeypatch.setattr(league_scorecard, "_scorecard_model", lambda: "configured:model")
-    trace = league_scorecard.trace_scorecard_read(JPEG, "image/jpeg", timeout_seconds=7.5)
+    trace = league_scorecard.trace_scorecard_read(JPEG, "image/jpeg", timeout_seconds=7.5, response_format="json")
     assert (trace.model, trace.response_format, trace.image_bytes) == ("configured:model", "json", len(JPEG))
     assert trace.elapsed_seconds >= 0.0
     assert trace.raw_body == PLAYERS_BODY
@@ -56,21 +56,21 @@ def test_trace_read_success_records_payload_and_trace(monkeypatch, ollama_stub):
 
 
 def test_trace_read_uses_custom_model(ollama_stub):
-    trace = league_scorecard.trace_scorecard_read(JPEG, "image/jpeg", model="custom:cloud")
+    trace = league_scorecard.trace_scorecard_read(JPEG, "image/jpeg", model="custom:cloud", response_format="json")
     assert trace.model == ollama_stub["payloads"][0]["model"] == "custom:cloud"
 
 
 def test_trace_read_sniffs_png(ollama_stub):
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
-    league_scorecard.trace_scorecard_read(png, None)
+    league_scorecard.trace_scorecard_read(png, None, response_format="json")
     assert ollama_stub["payloads"][0]["images"] == [base64.b64encode(png).decode("ascii")]
 
 
 def test_trace_read_empty_and_unsupported_make_no_request(ollama_stub):
-    empty = league_scorecard.trace_scorecard_read(b"", "image/jpeg")
+    empty = league_scorecard.trace_scorecard_read(b"", "image/jpeg", response_format="json")
     assert (empty.result.players, empty.result.unavailable_reason) == ([], "empty image")
     assert (empty.raw_body, empty.image_bytes) == ("", 0)
-    text = league_scorecard.trace_scorecard_read(b"not an image", "text/plain")
+    text = league_scorecard.trace_scorecard_read(b"not an image", "text/plain", response_format="json")
     assert (text.result.unavailable_reason, text.raw_body) == ("unsupported file type", "")
     assert ollama_stub["payloads"] == []
 
@@ -82,7 +82,7 @@ def test_trace_read_empty_and_unsupported_make_no_request(ollama_stub):
 ])
 def test_trace_read_reports_request_errors(ollama_stub, error, reason):
     ollama_stub["body"] = error
-    trace = league_scorecard.trace_scorecard_read(JPEG, "image/jpeg")
+    trace = league_scorecard.trace_scorecard_read(JPEG, "image/jpeg", response_format="json")
     assert (trace.result.players, trace.result.unavailable_reason, trace.raw_body) == ([], reason, "")
 
 
@@ -92,7 +92,7 @@ def test_trace_read_reports_request_errors(ollama_stub, error, reason):
 ])
 def test_trace_read_keeps_raw_body_for_parse_failures(ollama_stub, body, reason):
     ollama_stub["body"] = body
-    trace = league_scorecard.trace_scorecard_read(JPEG, "image/jpeg")
+    trace = league_scorecard.trace_scorecard_read(JPEG, "image/jpeg", response_format="json")
     assert (trace.result.unavailable_reason, trace.raw_body) == (reason, body)
 
 

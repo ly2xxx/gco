@@ -672,6 +672,12 @@ def _scorecard_model() -> str:
     return _configured_value(MODEL_ENV_NAMES) or DEFAULT_SCORECARD_MODEL
 
 
+def _scorecard_format() -> str:
+    """OLLAMA_SCORECARD_FORMAT: "json" (any case) sends plain JSON; anything else, or unset, the schema."""
+    value = _configured_value(("OLLAMA_SCORECARD_FORMAT",))
+    return "json" if (value or "").lower() == "json" else "schema"
+
+
 def _ollama_api_key() -> str | None:
     return _configured_value(API_KEY_ENV_NAMES)
 
@@ -866,7 +872,9 @@ def read_league_scorecard_players(
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> LeagueScorecardPlayersResult:
     """Read every player from one league scorecard image. Never raises."""
-    result = _read_league_scorecard_players(image_bytes, mime_type, timeout_seconds=timeout_seconds)
+    result = _read_league_scorecard_players(
+        image_bytes, mime_type, timeout_seconds=timeout_seconds, response_format=_scorecard_format()
+    )
     try:
         if result.unavailable_reason is not None:
             log.warning("players read: unavailable (%s)", result.unavailable_reason)
@@ -912,6 +920,7 @@ def _read_league_scorecard_players(
     mime_type: str | None,
     *,
     timeout_seconds: float,
+    response_format: str = "json",
 ) -> LeagueScorecardPlayersResult:
     if not image_bytes:
         return LeagueScorecardPlayersResult([], "empty image")
@@ -919,7 +928,7 @@ def _read_league_scorecard_players(
         log.warning("players read: %r is not a supported image (sniffed %r)", mime_type, sniff_image_mime(image_bytes))
         return LeagueScorecardPlayersResult([], "unsupported file type")
     try:
-        payload = build_scorecard_players_payload(image_bytes, model=_scorecard_model())
+        payload = build_scorecard_players_payload(image_bytes, model=_scorecard_model(), response_format=response_format)
         body = _post_ollama_generate(payload, timeout_seconds)
     except ScorecardRequestError as exc:
         return LeagueScorecardPlayersResult([], str(exc) or "service error")
@@ -929,20 +938,24 @@ def _read_league_scorecard_players(
     return _players_result_from_body(body)
 
 
-
 def trace_scorecard_read(
     image_bytes: bytes,
     mime_type: str | None,
     *,
     model: str | None = None,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    response_format: str | None = None,
 ) -> ScorecardReadTrace:
-    """Read one scorecard like ``read_league_scorecard_players``, keeping the settings, time and raw body. Never raises."""
+    """Read one scorecard like ``read_league_scorecard_players``, keeping the settings, time and raw body. Never raises.
+
+    ``response_format`` is "json" or "schema"; None uses the OLLAMA_SCORECARD_FORMAT setting.
+    """
     model = model or _scorecard_model()
+    response_format = _scorecard_format() if response_format is None else response_format
 
     def trace(reason=None, body="", elapsed=0.0, result=None):
         result = result or LeagueScorecardPlayersResult([], reason)
-        return ScorecardReadTrace(model, "json", len(image_bytes), elapsed, body, result)
+        return ScorecardReadTrace(model, response_format, len(image_bytes), elapsed, body, result)
 
     if not image_bytes:
         return trace("empty image")
@@ -950,7 +963,8 @@ def trace_scorecard_read(
         return trace("unsupported file type")
     started = time.perf_counter()
     try:
-        body = _post_ollama_generate(build_scorecard_players_payload(image_bytes, model=model), timeout_seconds)
+        payload = build_scorecard_players_payload(image_bytes, model=model, response_format=response_format)
+        body = _post_ollama_generate(payload, timeout_seconds)
     except ScorecardRequestError as exc:
         return trace(str(exc) or "service error", elapsed=time.perf_counter() - started)
     except Exception:
@@ -963,6 +977,7 @@ def trace_scorecard_reply(text: str) -> ScorecardReadTrace:
     parsed = extract_json_object(text)
     body = json.dumps({"response": text}) if parsed is not None and "response" not in parsed else text
     return ScorecardReadTrace("pasted", "json", 0, 0.0, text, _players_result_from_body(body))
+
 
 # ---------------------------------------------------------------- session state
 
