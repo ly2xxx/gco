@@ -852,20 +852,24 @@ def read_league_scorecard_players(
 
 
 def _players_result_from_body(body: str) -> LeagueScorecardPlayersResult:
-    """The players result for one generate response body."""
+    """The players result for one generate response body, validated by ScorecardPlayersReply."""
     parsed = parse_ollama_response(body)
     if parsed is None:
         log.warning("players read: unparseable response: %s", _explain_unparseable(body))
         return LeagueScorecardPlayersResult([], "unparseable response")
     try:
-        players = scorecard_player_entries(parsed)
+        reply = ScorecardPlayersReply.model_validate(parsed)
     except Exception as exc:
         log.exception("players read: could not build players from %s: %r", _describe_parsed_shape(parsed), exc)
         return LeagueScorecardPlayersResult([], "unparseable response")
-    if not players:
+    if not reply.players:
         log.warning("players read: no labelled players in the reply: %s", _describe_parsed_shape(parsed))
-        return LeagueScorecardPlayersResult([], "no readable players")
-    return LeagueScorecardPlayersResult(players, pars=coerce_par_values(parsed.get("pars")))
+        return LeagueScorecardPlayersResult([], "no readable players", notes=reply.notes)
+    players = [
+        ScorecardPlayerEntry(index, player.label, player.fields, player.hole_scores)
+        for index, player in enumerate(reply.players)
+    ]
+    return LeagueScorecardPlayersResult(players, pars=reply.pars, notes=reply.notes)
 
 
 def _read_league_scorecard_players(

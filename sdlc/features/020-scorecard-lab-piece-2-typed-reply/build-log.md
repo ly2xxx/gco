@@ -33,3 +33,23 @@ Deviations:
   players, and a player record that is not an object is skipped (noted as "no label, skipped")
   instead of raising.
 - The tests share an `_alice(**members)` record builder.
+
+## Phase 3: Wire validated replies into the read result
+
+Status: done. Files: `league_scorecard.py`, `tests/test_scorecard_reply_models.py`.
+
+`_players_result_from_body` now builds the result from `ScorecardPlayersReply.model_validate`,
+re-indexing players from 0 and carrying `notes`; the read already returns that helper's result.
+
+Commands:
+- `sdlc_stage.py verify ... --phase 3`: exit 0, 16 passed.
+- `sdlc_stage.py verify ... --phase 3 --full`: exit 0; whole suite 378 passed, 17 scenarios passed.
+
+Deviations:
+- A "no readable players" result keeps empty `pars` (the plan passed `reply.pars`): the existing
+  `tests/test_league_scorecard_hole_read.py::test_reply_without_players_returns_no_readable_players_and_empty_pars`
+  pins it, and the first `--full` run failed on it. It still carries the skip notes.
+- `model_validate` stays inside the existing `try` (a failure is "unparseable response"), so the
+  read still never raises; the existing log lines are kept.
+- The integration tests share one two-player reply (`TWO_PLAYERS`) and a `_stub` helper; the
+  failure test is parametrized over the two errors.
