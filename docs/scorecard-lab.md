@@ -93,6 +93,11 @@ Read from the code on 2026-12-03. Use these exactly.
   `LeagueScorecardPlayersResult.notes`. `_players_result_from_body` validates through the model
   (a "no readable players" result keeps empty `pars`). The Lab shows one `st.caption` per note,
   or "No notes", when players were read. Tests: `tests/test_scorecard_reply_models.py`.
+- Piece 3 (#103): `scorecard_players_schema()`; `build_scorecard_players_payload(..., response_format="json")`;
+  `_scorecard_format()` (OLLAMA_SCORECARD_FORMAT, default `schema`) used by the read and by
+  `trace_scorecard_read(..., response_format=None)`. The Lab has a `Response format` radio and a
+  `Compare both` button (json and schema side by side, one `_render_trace`). Tests:
+  `tests/test_scorecard_schema_format.py`.
 
 ## Piece 1: Scorecard Lab page
 
