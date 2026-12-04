@@ -63,11 +63,11 @@ Build the image from the repository root:
 docker build -t gco:latest .
 ```
 
-Run it with a local `secrets.toml` mounted read-only at `/app/.streamlit/secrets.toml`. The file must contain `ADMIN_TOKEN`; optional AI settings are `OLLAMA_API_KEY` and `OLLAMA_MODEL`:
+Run it with your local `.streamlit/secrets.toml` mounted read-only at `/app/.streamlit/secrets.toml`. The file must contain `ADMIN_TOKEN`; optional AI settings are `OLLAMA_API_KEY` and `OLLAMA_MODEL`:
 
 ```bash
 docker run --rm -p 8501:8501 \
-  -v "$PWD/secrets.toml:/app/.streamlit/secrets.toml:ro" \
+  -v "$PWD/.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro" \
   gco:latest
 ```
 

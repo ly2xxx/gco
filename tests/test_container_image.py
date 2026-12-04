@@ -9,7 +9,8 @@ CI = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 README = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 DOCKERIGNORE = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8")
 REQUIRED_IGNORES = {".git", ".venv", "__pycache__", "*.pyc", ".pytest_cache", ".coverage", "coverage.xml", "tests",
-                    "features", "sdlc", "docs", ".github", ".claude", ".devcontainer", ".streamlit/secrets.toml"}
+                    "features", "sdlc", "docs", ".github", ".claude", ".devcontainer", ".streamlit/secrets.toml", "secrets.toml",
+                    "**/secrets.toml"}
 
 
 def _dockerignore_entries() -> set[str]:
@@ -100,7 +101,7 @@ def test_container_job_mounts_only_admin_token_secrets():
 
 def test_container_job_polls_health_and_asserts_root_200():
     wait, root = CONTAINER_STEPS["Wait for health endpoint"], CONTAINER_STEPS["Assert root page"]
-    for part in ("SECONDS + 90", "http://localhost:8501/_stcore/health", '= "ok"', "sleep 1"):
+    for part in ("SECONDS + 90", "http://localhost:8501/_stcore/health", '= "ok"', "sleep 1", "exit 1"):
         assert part in wait
     for part in ("http://localhost:8501/", '"200"', 'test "$status" = "200"'):
         assert part in root
@@ -124,6 +125,7 @@ def test_readme_has_run_in_container_section():
 
 def test_readme_documents_build_run_health_and_github_note():
     section = _section(README, "Run in a container")
+    assert '"$PWD/.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro"' in section  # Streamlit's own path
     for part in ("docker build", "docker run", "secrets.toml", "/app/.streamlit/secrets.toml", "http://localhost:8501",
                  "GITHUB_TOKEN", "nothing is saved to GitHub"):
         assert part in section

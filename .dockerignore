@@ -13,3 +13,5 @@ docs
 .claude
 .devcontainer
 .streamlit/secrets.toml
+secrets.toml
+**/secrets.toml

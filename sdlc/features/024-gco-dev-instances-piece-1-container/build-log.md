@@ -24,3 +24,9 @@
 - Files: `README.md`, `tests/test_container_image.py`. PR #124.
 - Verify: `python -m pytest tests/test_container_image.py -v && python -m pytest -q && behave --format progress` → 16 passed; full suite passed; 17 scenarios passed.
 - Deviations: none.
+
+## After the pipeline review (PR #125)
+
+- `.dockerignore` also excludes `secrets.toml` and `**/secrets.toml`, so a secrets file anywhere in the build context never reaches the image (`COPY . /app`).
+- README mounts `$PWD/.streamlit/secrets.toml` (Streamlit's own path, already ignored) instead of `$PWD/secrets.toml`.
+- Tests updated to match, and the health-poll test now also requires the step's `exit 1` timeout path.
