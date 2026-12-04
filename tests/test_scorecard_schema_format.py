@@ -202,18 +202,20 @@ def test_compare_both_runs_two_traces_on_one_image(format_calls, one_image):
     assert {call["format"] == "json" for call in format_calls} == {True, False}
     assert format_calls[0]["images"] == format_calls[1]["images"]
     assert format_calls[0]["prompt"] == format_calls[1]["prompt"]
-    assert {"json-player", "schema-player"} <= {subheader.value for subheader in at.subheader}
+    checks = {caption.value for caption in at.caption if "Hole-by-hole check" in caption.value}
+    assert checks == {"逐洞核对 Hole-by-hole check · json-player", "逐洞核对 Hole-by-hole check · schema-player"}
 
 
 def test_compare_both_is_inert_for_paste_source(format_calls):
     at = _paste(_lab(), '{"players": [{"label": "Alice"}]}')
     _button(at, "Compare both").click().run()
     assert format_calls == []
-    assert "Alice" in [subheader.value for subheader in at.subheader]
+    assert "逐洞核对 Hole-by-hole check · Alice" in [caption.value for caption in at.caption]
 
 
 def test_lab_page_renders_traces_through_one_function():
     source = LAB_PAGE.read_text(encoding="utf-8")
-    assert source.count("st.subheader(") == 1
-    assert source.count("**Response format:**") == 1
+    assert source.count("render_scorecard_check(") == 1
+    for legacy in ("st.subheader(", "st.table(", "**Model:**"):
+        assert legacy not in source
     assert 'st.button("Compare both"' in source

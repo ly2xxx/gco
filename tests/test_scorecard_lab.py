@@ -10,7 +10,11 @@ from streamlit.testing.v1 import AppTest
 import league_scorecard
 import theme
 
-JPEG = b"\xff\xd8\xff" + b"\x00" * 32
+JPEG = b"\xff\xd8\xff" + b"\x00" * 32  # sniffs as a JPEG, but st.image can't show it
+PNG = (  # a real 1x1 PNG, as in tests/test_league_verification_table_wiring.py
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+    b"\x00\x00\x00\x0cIDATx\x9cc\xf8\xff\xff?\x00\x05\xfe\x02\xfe\r\xefF\xb8\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 PLAYERS_BODY = json.dumps({"response": json.dumps({"players": [{"label": "Neo", "fields": {"net": 2}}]})})
 NO_PLAYERS_BODY = json.dumps({"response": json.dumps({"players": []})})
 
@@ -140,8 +144,12 @@ def _lab(admin=True):
     return at.run()
 
 
-def _markdown(at):
-    return [m.value for m in at.markdown]
+def _captions(at):
+    return [caption.value for caption in at.caption]
+
+
+def _images(at):
+    return list(at.get("imgs")) + list(at.get("image"))
 
 
 def _paste(at, text):
@@ -157,7 +165,6 @@ def _pick(at):
 
 @pytest.fixture
 def stub_tables(monkeypatch):
-    monkeypatch.setattr(league_scorecard, "scorecard_verification_table", lambda pars, holes: {"Par": [4], "Score": [5]})
     monkeypatch.setattr(league_scorecard, "scorecard_score_type_counts", lambda pars, holes: {"Birdies": 1})
 
 
@@ -182,7 +189,7 @@ def test_admin_lab_defaults_and_source_choices(monkeypatch):
     assert (at.text_input[0].label, at.text_input[0].value) == ("Model", "configured:model")
     assert (at.number_input[0].label, at.number_input[0].value) == ("Timeout (seconds)", 120.0)
     assert at.button[0].label == "Read scorecard"
-    assert not any("**Model:**" in m for m in _markdown(at))
+    assert len(at.expander) == 0
 
 
 def test_picker_lists_files_sorted(monkeypatch, tmp_path):
@@ -199,22 +206,19 @@ def test_picker_missing_directory_renders_without_picker(monkeypatch, tmp_path):
     at = _pick(_lab())
     assert not at.exception
     assert len(at.selectbox) == 0
-    assert "**Failure reason:** empty image" in _markdown(at)
+    assert [error.value for error in at.error] == ["empty image"]
 
 
 def test_admin_paste_run_renders_players_without_network(monkeypatch, stub_tables):
     _no_network(monkeypatch)
     text = json.dumps({"players": [{"label": "Neo", "fields": {"net": 2}}]})
     at = _paste(_lab(), text)
-    lines = _markdown(at)
-    for line in ("**Model:** pasted", "**Response format:** json", "**Image size:** 0 bytes", "**Elapsed:** 0.000 seconds"):
-        assert line in lines
-    assert not any(m.startswith("**Failure reason:**") for m in lines)
-    assert at.code[0].value == text
-    assert at.subheader[0].value == "Neo"
-    assert at.table[0].value.to_dict("list") == {"Field": ["net"], "Value": [2]}
-    assert at.table[1].value.to_dict("list") == {"Par": [4], "Score": [5]}
-    assert at.table[2].value.to_dict("list") == {"Score type": ["Birdies"], "Count": [1]}
+    captions = _captions(at)
+    assert captions[:3] == ["**json** · pasted · 0 bytes · 0.0 s", "No notes", "逐洞核对 Hole-by-hole check · Neo"]
+    assert captions[-1] == "net 2 · Birdies 1"
+    assert len(at.error) == 0
+    assert at.expander[0].label == "Raw reply (json)" and at.code[0].value == text
+    assert [list(frame.value.index) for frame in at.dataframe] == [["Par", "Score"], ["Par", "Score"]]
 
 
 def test_admin_paste_run_handles_none_score_counts(monkeypatch, stub_tables):
@@ -222,26 +226,26 @@ def test_admin_paste_run_handles_none_score_counts(monkeypatch, stub_tables):
     monkeypatch.setattr(league_scorecard, "scorecard_score_type_counts", lambda pars, holes: None)
     at = _paste(_lab(), json.dumps({"players": [{"label": "Neo", "fields": {"net": 2}}]}))
     assert not at.exception
-    assert len(at.table) == 2
+    assert _captions(at)[-1] == "net 2"
 
 
 def test_admin_picker_file_read_uses_file_bytes(ollama_stub, one_image):
     at = _pick(_lab())
     assert ollama_stub["payloads"][0]["images"] == [base64.b64encode(JPEG).decode("ascii")]
-    assert f"**Image size:** {len(JPEG)} bytes" in _markdown(at)
+    assert f" · {len(JPEG)} bytes · " in _captions(at)[0]
 
 
 def test_admin_page_shows_failure_reason(ollama_stub, one_image):
     ollama_stub["body"] = league_scorecard.ScorecardRequestError("timeout")
     at = _pick(_lab())
-    assert "**Failure reason:** timeout" in _markdown(at)
+    assert [error.value for error in at.error] == ["timeout"]
+    assert _captions(at)[0].startswith("**")
     assert at.code[0].value == ""
 
 
 def test_admin_page_before_button_renders_no_trace():
     at = _lab()
-    assert not any("**Model:**" in m for m in _markdown(at))
-    assert len(at.code) == len(at.table) == 0
+    assert len(at.code) == len(at.expander) == len(at.dataframe) == len(at.caption) == 0
 
 
 def test_lab_source_has_no_writers_or_session_state():
@@ -269,17 +273,13 @@ def test_api_data_page_links_to_lab_after_the_gate():
 ALICE = {"player": "Alice", "name": "Alice", "label": "Alice", "player_name": "Alice"}
 
 
-def _captions(at):
-    return [caption.value for caption in at.caption]
-
-
 def test_admin_paste_run_shows_one_caption_per_note(monkeypatch, stub_tables):
     _no_network(monkeypatch)
     reply = {"pars": {"1": 4}, "players": [
         {**ALICE, "fields": {"definitely_unknown_field": "x"}, "hole_scores": {"bad-hole": 4}},
     ]}
     captions = _captions(_paste(_lab(), json.dumps(reply)))
-    assert captions[-2:] == [
+    assert captions[1:3] == [
         "players[0].fields.definitely_unknown_field: 'x' dropped",
         "players[0].hole_scores.bad-hole: 4 dropped",
     ]
@@ -290,5 +290,45 @@ def test_admin_paste_run_shows_no_notes_caption_when_no_notes(monkeypatch, stub_
     _no_network(monkeypatch)
     reply = {"pars": {"1": 4}, "players": [{**ALICE, "fields": {}, "hole_scores": {"1": 4}}]}
     captions = _captions(_paste(_lab(), json.dumps(reply)))
-    assert captions[-1] == "No notes"
+    assert captions[1] == "No notes"
     assert captions.count("No notes") == 1
+
+
+@pytest.fixture
+def real_png(monkeypatch, tmp_path):
+    (tmp_path / "card.png").write_bytes(PNG)
+    monkeypatch.setattr(league_scorecard, "SCORECARD_IMAGES_DIR", str(tmp_path))
+
+
+def test_admin_picked_real_png_shows_preview_before_button(real_png):
+    at = _lab()
+    at.radio[0].set_value("Pick from scorecard_images").run()
+    assert len(_images(at)) == 1
+    assert len(at.caption) == len(at.warning) == 0
+    assert not at.exception
+
+
+def test_admin_preview_warns_for_non_image_bytes(ollama_stub, one_image):
+    at = _pick(_lab())
+    assert at.warning[0].value.startswith("Cannot preview this file:")
+    assert ollama_stub["payloads"] and _captions(at), "the read still runs"
+    assert not at.exception
+
+
+def test_admin_no_bytes_has_no_preview_or_warning():
+    at = _lab()
+    assert len(_images(at)) == len(at.warning) == 0
+
+
+def test_lab_no_note_caption_without_players(monkeypatch):
+    _no_network(monkeypatch)
+    at = _paste(_lab(), json.dumps({"players": []}))
+    assert _captions(at) == ["**json** · pasted · 0 bytes · 0.0 s"]
+    assert [error.value for error in at.error] == ["no readable players"]
+
+
+def test_lab_trace_layout_has_no_legacy_markdown_or_tables():
+    source = LAB_PAGE.read_text(encoding="utf-8")
+    for legacy in ("st.subheader(", "st.table(", "**Model:**"):
+        assert legacy not in source
+    assert 'st.expander(f"Raw reply ({fmt})")' in source and "render_scorecard_check(" in source
