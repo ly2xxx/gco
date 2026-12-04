@@ -88,6 +88,11 @@ Read from the code on 2026-12-03. Use these exactly.
 - `theme.HIDDEN_PAGES_CSS` holds the sidebar rule; `inject_theme` writes `THEME_CSS + HIDDEN_PAGES_CSS`.
   `pages/6_💾_API_Data.py` links to the Lab under its banner. Tests: `tests/test_scorecard_lab.py`
   (`_lab()` AppTest helper with the absolute page path, `ollama_stub` fixture).
+- Piece 2 (#95): pydantic 2 is a dependency. `league_scorecard.PlayerRead`, `ScorecardPlayersReply`
+  (`pars`, `players`, `notes`; before-validator `_normalize_reply`), helper `_dropped_hole_notes`;
+  `LeagueScorecardPlayersResult.notes`. `_players_result_from_body` validates through the model
+  (a "no readable players" result keeps empty `pars`). The Lab shows one `st.caption` per note,
+  or "No notes", when players were read. Tests: `tests/test_scorecard_reply_models.py`.
 
 ## Piece 1: Scorecard Lab page
 
@@ -160,6 +165,7 @@ The players request can send a JSON schema as Ollama's `format`, chosen by a set
 - Lab: a format radio (`schema`, `json`, default the setting) and a "Compare both"
   button that runs both traces on the same image and shows them side by side; move the
   page's trace rendering into one local function used by both. `trace_scorecard_reply` keeps `"json"`.
+- Also fix the flake8 E302/E303 blank-line warnings around `trace_scorecard_read` (piece 1).
 - Update `test_request_uses_the_players_prompt` to expect the schema (default) and add
   a `json` case. Tests `tests/test_scorecard_schema_format.py`: setting values, payload
   per format, schema has holes `"1"`..`"18"`, compare runs two requests (AppTest).
