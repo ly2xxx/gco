@@ -72,3 +72,7 @@ if st.button("Read scorecard"):
         counts = league_scorecard.scorecard_score_type_counts(pars, player.hole_scores)
         if counts is not None:
             st.table([{"Score type": key, "Count": value} for key, value in counts.items()])
+    # What validation dropped from the reply, under the player tables.
+    if trace.result.players:
+        for note in trace.result.notes or ["No notes"]:
+            st.caption(note)

@@ -19,7 +19,9 @@ from collections.abc import MutableMapping as AbcMutableMapping  # noqa: F401
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from difflib import get_close_matches
-from typing import Any, Iterable, Mapping, MutableMapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, MutableMapping, Sequence
+
+from pydantic import BaseModel, model_validator
 
 # The file this module was loaded from, by modification time. A redeploy replaces the
 # file but a running Streamlit app keeps the imported module, so pages compare this
@@ -188,6 +190,50 @@ class LeagueScorecardPlayersResult:
     players: list[ScorecardPlayerEntry]
     unavailable_reason: str | None = None
     pars: dict[int, int] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+
+
+class PlayerRead(BaseModel):
+    """One labelled player as kept from the model's reply."""
+    label: str
+    fields: dict[str, str | int] = {}
+    hole_scores: dict[int, int] = {}
+
+
+class ScorecardPlayersReply(BaseModel):
+    """The model's players reply: the values today's helpers keep, plus a note per dropped item."""
+    pars: dict[int, int] = {}
+    players: list[PlayerRead] = []
+    notes: list[str] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_reply(cls, data: object) -> object:
+        if not isinstance(data, AbcMapping):
+            return data
+        raw_pars = data.get("pars") or {}
+        pars = coerce_par_values(raw_pars)
+        notes = _dropped_hole_notes("pars", raw_pars, pars, coerce_par_values)
+        raw_players = data.get("players")
+        players = []
+        for i, record in enumerate(raw_players if isinstance(raw_players, (list, tuple)) else []):
+            label = _player_label(record) if isinstance(record, AbcMapping) else None
+            if label is None:
+                notes.append(f"players[{i}]: no label, skipped")
+                continue
+            fields = _player_fields(record)
+            raw_fields = record.get("fields") or {}
+            if isinstance(raw_fields, AbcMapping):
+                notes += [
+                    f"players[{i}].fields.{key}: {value!r} dropped"
+                    for key, value in raw_fields.items()
+                    if normalize_field_name(key) not in fields
+                ]
+            raw_holes = record.get("hole_scores") or {}
+            hole_scores = coerce_hole_scores(raw_holes)
+            notes += _dropped_hole_notes(f"players[{i}].hole_scores", raw_holes, hole_scores, coerce_hole_scores)
+            players.append({"label": label, "fields": fields, "hole_scores": hole_scores})
+        return {"pars": pars, "players": players, "notes": notes}
 
 
 @dataclass(frozen=True)
@@ -374,6 +420,20 @@ def coerce_par_values(raw: object) -> dict[int, int]:
 def coerce_hole_scores(raw: object) -> dict[int, int]:
     """coerce_hole_values with HOLE_SCORE_MIN..HOLE_SCORE_MAX."""
     return coerce_hole_values(raw, minimum=HOLE_SCORE_MIN, maximum=HOLE_SCORE_MAX)
+
+
+def _dropped_hole_notes(
+    path: str, raw: object, kept: Mapping[int, int], coerce: Callable[[object], dict[int, int]]
+) -> list[str]:
+    """A note per entry of a raw hole mapping that ``coerce`` drops, or that a later entry overrides."""
+    if not isinstance(raw, AbcMapping):
+        return []
+    notes = []
+    for key, value in raw.items():
+        single = coerce({key: value})
+        if not single or not single.items() <= kept.items():
+            notes.append(f"{path}.{key}: {value!r} dropped")
+    return notes
 
 
 def scorecard_score_type_counts(
@@ -792,20 +852,24 @@ def read_league_scorecard_players(
 
 
 def _players_result_from_body(body: str) -> LeagueScorecardPlayersResult:
-    """The players result for one generate response body."""
+    """The players result for one generate response body, validated by ScorecardPlayersReply."""
     parsed = parse_ollama_response(body)
     if parsed is None:
         log.warning("players read: unparseable response: %s", _explain_unparseable(body))
         return LeagueScorecardPlayersResult([], "unparseable response")
     try:
-        players = scorecard_player_entries(parsed)
+        reply = ScorecardPlayersReply.model_validate(parsed)
     except Exception as exc:
         log.exception("players read: could not build players from %s: %r", _describe_parsed_shape(parsed), exc)
         return LeagueScorecardPlayersResult([], "unparseable response")
-    if not players:
+    if not reply.players:
         log.warning("players read: no labelled players in the reply: %s", _describe_parsed_shape(parsed))
-        return LeagueScorecardPlayersResult([], "no readable players")
-    return LeagueScorecardPlayersResult(players, pars=coerce_par_values(parsed.get("pars")))
+        return LeagueScorecardPlayersResult([], "no readable players", notes=reply.notes)
+    players = [
+        ScorecardPlayerEntry(index, player.label, player.fields, player.hole_scores)
+        for index, player in enumerate(reply.players)
+    ]
+    return LeagueScorecardPlayersResult(players, pars=reply.pars, notes=reply.notes)
 
 
 def _read_league_scorecard_players(
