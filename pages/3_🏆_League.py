@@ -5,6 +5,7 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from scorecard_check import render_scorecard_check
 from theme import inject_theme, hero, section, flash, show_flash, sync_status
 from data import load_scores, save_scores, LEAGUE_TOURNAMENTS, PLAYERS, github_upload_image
 from ai_summary import render_season_summary
@@ -40,11 +41,8 @@ from league_scorecard import (  # noqa: E402
     scorecard_github_repo,
     scorecard_image_url,
     scorecard_upload_fingerprint,
-    scorecard_verification_table,
     selected_player_hole_scores,
     venue_names_from_records,
-    VERIFICATION_ROW_LABELS,
-    VERIFICATION_TABLE_COLUMNS,
 )
 
 # ── Scorecard auto-fill (admin score form) ───────────────────────────────────
@@ -145,9 +143,6 @@ def _scorecard_duplicate_suffix(players: list[ScorecardPlayerEntry], index: int)
 SAVED_SCORECARD_LABEL = "已存计分卡 Saved scorecard"
 SAVED_SCORECARD_LINK_HINT = "点击缩略图打开原图 Click the thumbnail to open the original"
 SAVED_SCORECARD_VIEW_LABEL = "🔍 查看大图 View"
-SCORECARD_CHECK_LABEL = "逐洞核对 Hole-by-hole check"
-SCORECARD_CHECK_COLUMN_WIDTH = 42  # pixels per hole column in the check tables
-SCORECARD_CHECK_INCOMPLETE = "“-” 为未能读出的洞，合计仅在全部读出时显示。 “-” marks a hole that could not be read; totals show only when every hole was read."
 
 
 @st.dialog(SAVED_SCORECARD_LABEL, width="large")
@@ -636,37 +631,14 @@ if is_admin_user():
                         scorecard_log.warning("League form: cannot show uploaded scorecard: %r", exc)
                 with scorecard_table_column:
                     if valid_player_selected:
-                        verification = scorecard_verification_table(
-                            scorecard_read_result.pars,
-                            selected_player_hole_scores(scorecard_read_result, selected_player_index),
-                        )
-                        # Text cells, so an unread hole shows "-" and scores stay whole numbers.
-                        verification_frame = pd.DataFrame(
-                            [["-" if cell is None else str(cell) for cell in verification[label]]
-                             for label in VERIFICATION_ROW_LABELS],
-                            index=list(VERIFICATION_ROW_LABELS),
-                            columns=list(VERIFICATION_TABLE_COLUMNS),
-                        )
                         _picked = scorecard_read_result.players[selected_player_index]
-                        st.caption(f"{SCORECARD_CHECK_LABEL} · {_picked.label}")
-                        # Front nine with Out, then back nine with In and Total, like a scorecard.
-                        # Narrow fixed columns, so all of them fit beside the image without scrolling.
-                        _narrow = {name: st.column_config.Column(width=SCORECARD_CHECK_COLUMN_WIDTH)
-                                   for name in VERIFICATION_TABLE_COLUMNS}
-                        st.dataframe(verification_frame[list(VERIFICATION_TABLE_COLUMNS[:9]) + ["Out"]],
-                                     column_config=_narrow)
-                        st.dataframe(verification_frame[list(VERIFICATION_TABLE_COLUMNS[9:18]) + ["In", "Total"]],
-                                     column_config=_narrow)
-                        _hole_total = verification[VERIFICATION_ROW_LABELS[1]][-1]
-                        _gross_read = _picked.found_fields.get("gross")
-                        if _hole_total is None:
-                            st.caption(SCORECARD_CHECK_INCOMPLETE)
-                        elif _gross_read is not None and _hole_total != _gross_read:
-                            st.warning(
-                                f"⚠️ 逐洞合计 {_hole_total} 与读到的总杆 {_gross_read} 不一致，请对照图片核对。 "
-                                f"The hole scores add up to {_hole_total}, but the gross read off the card is "
-                                f"{_gross_read}. Check against the image."
-                            )
+                        render_scorecard_check(
+                            st,
+                            _picked.label,
+                            {"Par": scorecard_read_result.pars},
+                            {"Score": selected_player_hole_scores(scorecard_read_result, selected_player_index)},
+                            {"Score": _picked.found_fields.get("gross")},
+                        )
 
             if st.form_submit_button("✅ 保存成绩 Save", width='stretch'):
                 total_holes = in_eg + in_bd + in_par + in_bg + in_dbg
