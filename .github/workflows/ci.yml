@@ -47,3 +47,51 @@ jobs:
           file: ./coverage.xml
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  container:
+    name: Container smoke test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build container image
+        run: docker build -t gco:ci .
+
+      - name: Prepare secrets file
+        run: |
+          mkdir -p "$RUNNER_TEMP/gco-secrets"
+          printf 'ADMIN_TOKEN = "ci"\n' > "$RUNNER_TEMP/gco-secrets/secrets.toml"
+
+      - name: Run container
+        run: |
+          docker run -d --name gco-ci \
+            -p 8501:8501 \
+            -v "$RUNNER_TEMP/gco-secrets/secrets.toml:/app/.streamlit/secrets.toml:ro" \
+            gco:ci
+
+      - name: Wait for health endpoint
+        run: |
+          deadline=$((SECONDS + 90))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if [ "$(curl --max-time 2 -fsS http://localhost:8501/_stcore/health 2>/dev/null || true)" = "ok" ]; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Container did not become healthy within 90 seconds"
+          exit 1
+
+      - name: Assert root page
+        run: |
+          status="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8501/)"
+          echo "GET / returned HTTP $status"
+          test "$status" = "200"
+
+      - name: Print container logs on failure
+        if: failure()
+        run: docker logs gco-ci || true
+
+      - name: Remove container
+        if: always()
+        run: docker rm -f gco-ci || true
