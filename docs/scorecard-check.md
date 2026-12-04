@@ -84,6 +84,14 @@ Read from the code on 2026-12-04. Use these exactly.
   `st.columns([1, 2])` as soon as it is chosen. Tests: `tests/test_scorecard_check.py`,
   `tests/test_scorecard_check_shared_wiring.py`; Lab tests use `_captions(at)` and `_images(at)`
   and the `real_png` fixture in `tests/test_scorecard_lab.py`.
+- Piece 2 (#116): `_render_reads(traces)` replaces `_render_trace`: per-trace headers, then one
+  check per player index with a score row per read (`"Score"` alone, `"json"`/`"schema"` when
+  comparing; a player one read missed gets an all-"-" row), `"Par (json)"`/`"Par (schema)"` when
+  the pars differ, and fields captions prefixed `**<fmt>** · ` when comparing. Compare both has a
+  `help=` tooltip. `_scorecard_image_names()` keeps image suffixes only, newest first by the last
+  14-digit run (undated last); the picker is "Scorecard file (newest first)" and a picked card has
+  a "⬇️ Download" button (`file_name=picked`). Tests in `tests/test_scorecard_schema_format.py`
+  (`_replies`, `_compare`, `_styles`) and `tests/test_scorecard_lab.py`.
 
 ## Piece 1: Shared check and card beside the read
 
