@@ -99,6 +99,16 @@ Read from the code on 2026-12-05. Use these exactly.
   job steps are now: … `Update kubeconfig for EKS`, `Deploy cluster autoscaler`, `Deploy to EKS`, `Seed
   database fixture (idempotent)`, …
 
+- Piece 3 (microservices-lab #112, #113): `kubernetes/litellm.yaml` — Namespace `llm`; ConfigMap
+  `litellm-config` (aliases `scorecard-vision`/`summary` on `ollama_chat/${LITELLM_SCORECARD_MODEL}` /
+  `${LITELLM_SUMMARY_MODEL}`); Deployment `litellm` (pinned 1.112.2 digest, Secret `litellm-secrets`
+  with `LITELLM_MASTER_KEY`, `OLLAMA_API_KEY`); ClusterIP Service `litellm:4000`; NetworkPolicy
+  admitting namespaces labelled `app.kubernetes.io/part-of: gco-dev` (gco dev namespaces already are)
+  and `llm`. `scripts/litellm-up.sh` (needs `LITELLM_MASTER_KEY`, `LITELLM_OLLAMA_API_KEY`; models
+  default `gemma4:31b-cloud`; rollout wait; in-cluster `/health/liveliness` smoke test). Deploy step
+  `Deploy LiteLLM gateway` right after `Deploy to EKS`, skipped with a notice when the master key secret
+  is empty. Tests `tests/test_litellm_gateway.py`; `.gitleaksignore` holds two test-value fingerprints.
+
 ## Piece 1: gco LLM route
 
 gco reads scorecards and writes summaries through LiteLLM when it runs next to one, and exactly
