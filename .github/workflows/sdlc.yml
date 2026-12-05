@@ -57,6 +57,9 @@ jobs:
       idea: ${{ inputs.idea || github.event.issue.title || '' }}
       feature: ${{ inputs.feature }}
       start: ${{ inputs.start }}
+      # Epic litellm-gateway: features start from and go into the epic branch.
+      # The epic's pull request into main removes this line.
+      base: epic/litellm-gateway
       builder: ${{ inputs.builder }}
       model: ${{ vars.OLLAMA_MODEL || 'deepseek-v4-flash:cloud' }}
       think: ${{ vars.OLLAMA_THINK || '' }}
