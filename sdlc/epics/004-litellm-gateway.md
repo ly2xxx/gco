@@ -5,7 +5,7 @@ Design: [`docs/litellm-gateway.md`](../../docs/litellm-gateway.md) · Base branc
 | Piece | Repository | Feature | Issue | Pull request | Status |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | 1: gco LLM route | gco | 025-litellm-gateway-piece-1-gco-llm | #133 | #138 | merged |
-| 2: Elastic node group | microservices-lab | | | | planned |
+| 2: Elastic node group | microservices-lab | 014-litellm-gateway-piece-2-elastic-node | #98, #103 | #104 | merged |
 | 3: LiteLLM gateway | microservices-lab | | | | planned |
 | 4: gco dev uses the gateway | microservices-lab | | | | planned |
 
@@ -16,7 +16,7 @@ The same status file is kept in both repositories.
 
 ## Next
 
-Start piece 2 in microservices-lab.
+Start piece 3 in microservices-lab.
 
 ## Deviations and follow-ups
 
@@ -24,3 +24,8 @@ Start piece 2 in microservices-lab.
   route is set in `trace_scorecard_read` (where traces are built); a URLError wrapping a timeout maps
   to `timeout`; trailing `/` stripped from the base URL. Not testable in gco: a read through a real
   gateway (the spike ran the same request shape against LiteLLM 1.112.2).
+- Piece 2: the manifest is the real upstream file (the plan's transcription dropped upstream's container
+  hardening); the security scan then flagged upstream's Endpoints write access (KSV-0056), removed (re-run #103).
+  Fixed main's broken lock-notice test (16bf43b) on the epic branch (#102). Terraform 1.10.5 `fmt`/`validate`
+  pass. Not testable here: the autoscaler on EKS (Pod Identity, ASG discovery tags EKS adds, Leases
+  leader election, scale-up and scale-down).

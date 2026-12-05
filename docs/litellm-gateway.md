@@ -88,6 +88,16 @@ Read from the code on 2026-12-05. Use these exactly.
   `scorecard_trace_caption(trace)` adds ` · via LiteLLM`. A test proves a no-key read makes one
   request to `ollama.com` and no health check or DNS lookup. gco reads the gateway settings from
   `secrets.toml` (or the environment), so piece 4 only has to write them there.
+- Piece 2 (microservices-lab #104): Terraform `node_min_count` (1) / `node_max_count` (3), node group
+  desired `var.node_count` with `ignore_changes` on desired size; `aws_eks_addon.pod_identity`,
+  `aws_iam_role.cluster_autoscaler` (+ inline policy), `aws_eks_pod_identity_association.cluster_autoscaler`.
+  `kubernetes/cluster-autoscaler.yaml` = upstream 1.37.0 example with image v1.37.0, `${EKS_CLUSTER_NAME}`,
+  and no Endpoints write access (Trivy KSV-0056; v1.37 uses Leases). `scripts/cluster-autoscaler-up.sh`;
+  deploy job step `Deploy cluster autoscaler` between `Update kubeconfig for EKS` and `Deploy to EKS`.
+  Requests on `db`/`s3-storage`/`video-streaming`; gco dev pods `safe-to-evict`. Tests:
+  `tests/test_cluster_autoscaler.py` (`block()`, `_workflow_steps`, `_container_block`). The deploy
+  job steps are now: … `Update kubeconfig for EKS`, `Deploy cluster autoscaler`, `Deploy to EKS`, `Seed
+  database fixture (idempotent)`, …
 
 ## Piece 1: gco LLM route
 
