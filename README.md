@@ -55,6 +55,24 @@ pip install -r requirements.txt
 streamlit run streamlit_app.py
 ```
 
+## Run in a container
+
+Build the image from the repository root:
+
+```bash
+docker build -t gco:latest .
+```
+
+Run it with your local `.streamlit/secrets.toml` mounted read-only at `/app/.streamlit/secrets.toml`. The file must contain `ADMIN_TOKEN`; optional AI settings are `OLLAMA_API_KEY` and `OLLAMA_MODEL`:
+
+```bash
+docker run --rm -p 8501:8501 \
+  -v "$PWD/.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro" \
+  gco:latest
+```
+
+Open <http://localhost:8501>. Without `GITHUB_TOKEN` (and `GITHUB_REPO`), nothing is saved to GitHub; the container's data stays local to the container.
+
 ## 📱 Dashboard Features
 
 ### 🏠 Overview Page
