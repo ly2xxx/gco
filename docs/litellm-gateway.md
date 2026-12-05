@@ -109,6 +109,14 @@ Read from the code on 2026-12-05. Use these exactly.
   `Deploy LiteLLM gateway` right after `Deploy to EKS`, skipped with a notice when the master key secret
   is empty. Tests `tests/test_litellm_gateway.py`; `.gitleaksignore` holds two test-value fingerprints.
 
+- Piece 4 (microservices-lab #119): `gco dev` workflow input `llm` (`litellm` default, `direct`). The gateway
+  route (`inputs.llm != 'direct'`) runs `Preflight LiteLLM gateway` (`kubectl get deployment litellm -n llm`,
+  right after `Validate up inputs`) and `Start or update gco dev instance with LiteLLM` (`LITELLM_API_KEY` from
+  `secrets.LITELLM_MASTER_KEY`, `LITELLM_BASE_URL` the in-cluster URL, no Ollama settings); `direct` runs the
+  unchanged start step. The job summary names the route. `scripts/gco-dev-up.sh` writes the two optional
+  settings to `secrets.toml` and validates them like the others. Tests `tests/test_gco_dev_llm.py`;
+  `test_gco_dev_workflow.py` now limits the secrets read by name (#116) instead of counting lines.
+
 ## Piece 1: gco LLM route
 
 gco reads scorecards and writes summaries through LiteLLM when it runs next to one, and exactly
