@@ -79,7 +79,15 @@ Read from the code on 2026-12-05. Use these exactly.
 
 ## Done
 
-Nothing yet.
+- Piece 1 (gco #138): `llm_route.py` (`LlmRoute(kind, base_url, api_key, reason)`, `current_route()`
+  cached 60 s, `reset_route_cache()`, `litellm_model("scorecard"|"summary")`, `LITELLM_UNAVAILABLE`,
+  `DEFAULT_LITELLM_BASE_URL`; settings `LITELLM_API_KEY`, `LITELLM_BASE_URL`,
+  `LITELLM_SCORECARD_MODEL`, `LITELLM_SUMMARY_MODEL`; `KUBERNETES_SERVICE_HOST` from the environment
+  only). `league_scorecard._post_ollama_generate` and `ai_summary._call_ollama_chat` / `get_ai_config`
+  take the LiteLLM route when chosen; direct code unchanged. `ScorecardReadTrace.route`;
+  `scorecard_trace_caption(trace)` adds ` · via LiteLLM`. A test proves a no-key read makes one
+  request to `ollama.com` and no health check or DNS lookup. gco reads the gateway settings from
+  `secrets.toml` (or the environment), so piece 4 only has to write them there.
 
 ## Piece 1: gco LLM route
 

@@ -4,7 +4,7 @@ Design: [`docs/litellm-gateway.md`](../../docs/litellm-gateway.md) · Base branc
 
 | Piece | Repository | Feature | Issue | Pull request | Status |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| 1: gco LLM route | gco | | | | planned |
+| 1: gco LLM route | gco | 025-litellm-gateway-piece-1-gco-llm | #133 | #138 | merged |
 | 2: Elastic node group | microservices-lab | | | | planned |
 | 3: LiteLLM gateway | microservices-lab | | | | planned |
 | 4: gco dev uses the gateway | microservices-lab | | | | planned |
@@ -16,8 +16,11 @@ The same status file is kept in both repositories.
 
 ## Next
 
-Start piece 1 in gco.
+Start piece 2 in microservices-lab.
 
 ## Deviations and follow-ups
 
-None yet.
+- Piece 1: streamlit imported lazily in `llm_route`; `KUBERNETES_SERVICE_HOST` env only; the trace
+  route is set in `trace_scorecard_read` (where traces are built); a URLError wrapping a timeout maps
+  to `timeout`; trailing `/` stripped from the base URL. Not testable in gco: a read through a real
+  gateway (the spike ran the same request shape against LiteLLM 1.112.2).
