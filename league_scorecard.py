@@ -1051,6 +1051,13 @@ def trace_scorecard_read(
     return trace(body=body, elapsed=time.perf_counter() - started, result=_players_result_from_body(body))
 
 
+def scorecard_trace_caption(trace: ScorecardReadTrace) -> str:
+    """The Lab's one-line summary of a read; ` · via LiteLLM` only when the gateway was used."""
+    caption = (f"**{trace.response_format}** · {trace.model} · {trace.image_bytes:,} bytes · "
+               f"{trace.elapsed_seconds:.1f} s")
+    return caption + (" · via LiteLLM" if trace.route == "litellm" else "")
+
+
 def trace_scorecard_reply(text: str) -> ScorecardReadTrace:
     """Trace a pasted reply with no request: a whole Ollama body, or the model's own JSON."""
     parsed = extract_json_object(text)
