@@ -204,3 +204,50 @@ def test_my_submissions_empty_list_has_no_rows_or_error(league_page, small_leagu
     assert not at.exception and not at.error
     assert not [m.value for m in at.markdown if m.value.startswith("- `")]
     assert any("No submissions yet" in c.value for c in at.caption)
+
+
+# ---------------------------------------------------------------- review follow-ups
+
+ADMIN_TOKEN = "-".join(("admin", "token"))
+
+
+def test_unavailable_workflow_keeps_the_admin_score_form(league_page):
+    """Spec behaviour 7: a database that can't be reached never takes the admin form away."""
+    from streamlit.testing.v1 import AppTest
+    import streamlit
+    league_page(workflow=SimpleNamespace(app=None, store=None, unavailable_reason="database paused"))  # patches
+    streamlit.cache_resource.clear()
+    at = AppTest.from_file(str(PAGE_PATH), default_timeout=60)
+    at.secrets["ADMIN_TOKEN"] = ADMIN_TOKEN
+    at.query_params["admin"] = ADMIN_TOKEN
+    at.run()
+    assert not at.exception
+    assert [i.value for i in at.info if "database paused" in i.value]
+    assert any("Record / Edit Scores" in e.label for e in at.expander)
+    assert "_gco_upload_code" not in _keys(at, "text_input")
+
+
+RELOAD_SCENARIO = r'''
+import sys
+sys.path.insert(0, ".")
+from streamlit.testing.v1 import AppTest
+import scorecard_workflow
+
+# What a running app holds after a redeploy: the module from before a name existed.
+del scorecard_workflow.workflow_enabled
+scorecard_workflow.LOADED_FROM_MTIME = -1.0
+
+at = AppTest.from_file("pages/3_\U0001f3c6_League.py", default_timeout=60).run()
+print("EXCEPTIONS:", [e.value for e in at.exception])
+print("RELOADED:", hasattr(scorecard_workflow, "workflow_enabled"))
+sys.exit(1 if at.exception else 0)
+'''
+
+
+def test_page_reloads_a_stale_scorecard_workflow_module():
+    import subprocess
+    import sys
+    proc = subprocess.run([sys.executable, "-c", RELOAD_SCENARIO], cwd=PAGE_PATH.parent.parent,
+                          capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "RELOADED: True" in proc.stdout

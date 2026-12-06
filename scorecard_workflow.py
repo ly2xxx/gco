@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hmac
 import mimetypes
+import os
 import uuid
 from dataclasses import asdict, dataclass, is_dataclass, replace
 from datetime import date, datetime, timezone
@@ -24,6 +25,9 @@ import data
 import league_scorecard
 
 MAX_IMAGE_BYTES: int = 10 * 1024 * 1024
+
+# The League page reloads this module when the file on disk is newer (a redeploy), like league_scorecard.
+LOADED_FROM_MTIME: float = os.path.getmtime(__file__)
 
 STATUS_PENDING = "pending"
 STATUS_APPROVED = "approved"
