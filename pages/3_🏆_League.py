@@ -18,13 +18,15 @@ import importlib
 import logging
 import os
 import league_scorecard
-import scorecard_workflow
 
 # A redeploy replaces league_scorecard.py, but a running app keeps the module it imported
 # before (sys.modules), so names added since then fail to import until the app reboots.
 # Reload it whenever the file on disk isn't the one it was loaded from.
 if getattr(league_scorecard, "LOADED_FROM_MTIME", None) != os.path.getmtime(league_scorecard.__file__):
     importlib.reload(league_scorecard)
+
+# After the reload: scorecard_workflow reads names from league_scorecard when it is imported.
+import scorecard_workflow  # noqa: E402
 
 from league_scorecard import (  # noqa: E402
     LOGGER_NAME,
@@ -420,6 +422,49 @@ if scorecard_workflow.workflow_enabled():
                         st.rerun()
                     else:
                         st.error("❌ 联赛代码不正确 The league code is incorrect.")
+            if st.session_state.get(UPLOAD_CODE_OK_KEY, False):
+                submit_tournaments = list(LEAGUE_TOURNAMENTS.keys())
+                sc1, sc2, sc3 = st.columns(3)
+                submit_player = sc1.selectbox("提交人 Your name", PLAYERS, key="_gco_submit_player")
+                submit_tournament = sc2.selectbox("提交赛事 Tournament", submit_tournaments, key="_gco_submit_tournament")
+                submit_game = sc3.selectbox(
+                    "提交轮次 Game", list(range(1, int(LEAGUE_TOURNAMENTS[submit_tournament]["games"]) + 1)),
+                    format_func=lambda n: f"Game {n}", key="_gco_submit_game",
+                )
+                submit_card = st.file_uploader("记分卡照片 Scorecard photo", type=None, key="_gco_submit_card")
+                if st.button("📤 提交 Submit", key="_gco_submit_scorecard"):
+                    if submit_card is None:
+                        st.error("❌ 请先选择记分卡照片 Choose the scorecard photo first.")
+                    else:
+                        try:
+                            with st.spinner("正在识别记分卡… Reading the scorecard…"):
+                                scorecard_workflow.submit_scorecard(
+                                    workflow.app,
+                                    workflow.store,
+                                    player=submit_player,
+                                    tournament=submit_tournament,
+                                    game=submit_game,
+                                    image_bytes=submit_card.getvalue(),
+                                    mime_type=submit_card.type,
+                                    file_name=submit_card.name,
+                                )
+                        except ValueError as exc:
+                            st.error(f"❌ {exc}")
+                        else:
+                            flash(st, "已提交，等待管理员审核 Submitted — waiting for admin approval")
+                            st.rerun()
+
+                st.subheader("我的提交 My submissions")
+                my_submissions = workflow.store.list(player=submit_player)
+                if not my_submissions:
+                    st.caption("暂无提交 No submissions yet.")
+                for item in my_submissions:
+                    decided = f" · Decided by: {item.decided_by}" if item.decided_by else ""
+                    reason = f" · Reason: {item.reason}" if item.reason else ""
+                    st.markdown(
+                        f"- `{item.status}` · {item.tournament} · Game {item.game} · "
+                        f"{item.created_at.strftime('%Y-%m-%d %H:%M')}{decided}{reason}"
+                    )
 
 if is_admin_user():
     section(st, "⚙️", "管理 Admin: Record Results")
