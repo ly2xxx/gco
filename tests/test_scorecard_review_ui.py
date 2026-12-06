@@ -161,3 +161,72 @@ def test_pending_submission_without_image_still_renders_check_and_warnings(revie
     assert PNG not in review_page.calls["images"]
     assert len(review_page.calls["checks"]) >= 1
     assert any("holes add up to 9" in w.value for w in at.warning)
+
+
+# ---------------------------------------------------------------- the review form's prefill
+
+from datetime import date  # noqa: E402
+
+
+def _with_scores(monkeypatch, *rows, player="Neo"):
+    import data
+    base = data.load_scores()
+    extra = pd.DataFrame([{"Tournament": TOURNAMENT, "Player": player, "Game": "Game 3", "Game_No": 3, **row}
+                          for row in rows])
+    monkeypatch.setattr(data, "load_scores", lambda: pd.concat([base, extra], ignore_index=True))
+
+
+def _form(at, field, suffix="s1_0"):
+    kind = "date_input" if field == "date" else "text_input" if field == "venue" else "number_input"
+    return getattr(at, kind)(key=f"_gco_review_{field}_{suffix}").value
+
+
+COUNTS = ("eagles", "birdies", "pars", "bogeys", "double_bogeys_or_worse")
+
+
+def test_form_defaults_fill_net_gross_stableford_and_zero_counts(review_page):
+    # Trinity has no saved rounds (the real scores have Neo's Game 3).
+    at = review_page(workflow=_workflow(FakeStore([_submission(player="Trinity")])), review=_review(players=[]))
+    assert not at.exception
+    suffix = "s1_none"
+    assert _form(at, "date", suffix) == date.today() and _form(at, "venue", suffix) == ""
+    assert (_form(at, "net", suffix), _form(at, "gross", suffix), _form(at, "stableford", suffix)) == (0, 72, 36)
+    assert all(_form(at, key, suffix) == 0 for key in COUNTS)
+
+
+def test_read_fields_override_existing_score(review_page, monkeypatch):
+    _with_scores(monkeypatch, {"Gross_Score": 80, "Net_Score": 70, "Stableford": 40, "Eagles": 1, "Birdies": 2,
+                               "Pars": 9, "Bogeys": 5, "Double_Bogeys": 1, "Date": "2026-05-01", "Venue": "Old Course"})
+    players = [{"index": 0, "label": "Neo", "hole_scores": {}, "fields": {"gross": 41, "net": 33, "date": "2026-06-21"}}]
+    at = review_page(workflow=_workflow(FakeStore([_submission()])), review=_review(players=players))
+    assert not at.exception
+    assert (_form(at, "gross"), _form(at, "net"), _form(at, "stableford")) == (41, 33, 40)
+    assert _form(at, "date") == date(2026, 6, 21) and _form(at, "venue") == "Old Course"
+    assert (_form(at, "eagles"), _form(at, "pars")) == (1, 9)
+
+
+def test_existing_score_maps_to_form_fields(review_page, monkeypatch):
+    _with_scores(monkeypatch, {"Date": "2026-06-23", "Venue": "Test Course", "Net_Score": 34, "Gross_Score": 70,
+                               "Stableford": 38, "Eagles": 1, "Birdies": 2, "Pars": 10, "Bogeys": 4, "Double_Bogeys": 1})
+    at = review_page(workflow=_workflow(FakeStore([_submission()])), review=_review(players=[]))
+    s = "s1_none"
+    assert _form(at, "date", s) == date(2026, 6, 23) and _form(at, "venue", s) == "Test Course"
+    assert [_form(at, k, s) for k in ("net", "gross", "stableford", *COUNTS)] == [34, 70, 38, 1, 2, 10, 4, 1]
+
+
+def test_placeholder_existing_score_is_ignored_and_defaults_used(review_page, monkeypatch):
+    _with_scores(monkeypatch, {"Gross_Score": 0, "Net_Score": 5, "Stableford": 9, "Venue": "Placeholder"},
+                 player="Trinity")
+    at = review_page(workflow=_workflow(FakeStore([_submission(player="Trinity")])), review=_review(players=[]))
+    s = "s1_none"
+    assert (_form(at, "net", s), _form(at, "gross", s), _form(at, "stableford", s)) == (0, 72, 36)
+    assert _form(at, "venue", s) == ""
+
+
+def test_no_image_still_renders_form_with_warnings(review_page):
+    at = review_page(workflow=_workflow(FakeStore([_submission()])),
+                     review=_review(checks=[{"type": "no_players", "message": "No players were read"}]))
+    assert not at.exception
+    assert len([w for w in at.warning if "No players were read" in w.value]) == 1
+    assert _form(at, "gross") == 36
+    assert any("Approve" in b.label for b in at.button) and any("Reject" in b.label for b in at.button)

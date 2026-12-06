@@ -453,6 +453,83 @@ def _review_picked_player(submission: Any, review: dict | None) -> dict | None:
     return players[index]
 
 
+REVIEW_DEFAULTS: dict[str, int] = {"net": 0, "gross": 72, "stableford": 36, "eagles": 0, "birdies": 0, "pars": 0,
+                                   "bogeys": 0, "double_bogeys_or_worse": 0}
+REVIEW_SCORE_COLUMNS: dict[str, str] = {
+    "date": "Date", "venue": "Venue", "net": "Net_Score", "gross": "Gross_Score", "stableford": "Stableford",
+    "eagles": "Eagles", "birdies": "Birdies", "pars": "Pars", "bogeys": "Bogeys", "double_bogeys_or_worse": "Double_Bogeys",
+}
+REVIEW_FIELD_LABELS: dict[str, str] = {
+    "net": "净杆 Net Score", "gross": "总杆 Gross Score", "stableford": "稳定福分 Stableford", "eagles": "老鹰 Eagle",
+    "birdies": "小鸟 Birdie", "pars": "标准 Par", "bogeys": "柏忌 Bogey", "double_bogeys_or_worse": "双柏忌+ D.Bogey+",
+}
+
+
+def _blank(value: Any) -> bool:
+    return value is None or (isinstance(value, float) and pd.isna(value)) or str(value).strip() == ""
+
+
+def _review_existing_row(submission: Any) -> dict | None:
+    """The round's saved score (Gross > 0), or None, matched like scorecard_workflow does."""
+    try:
+        scores = load_scores()
+    except Exception:
+        return None
+    if scores.empty or not {"Player", "Tournament", "Game", "Gross_Score"} <= set(scores.columns):
+        return None
+    rows = scores[(scores["Player"] == submission.player) & (scores["Tournament"] == submission.tournament)
+                  & (scores["Game"] == f"Game {submission.game}")]
+    rows = rows[pd.to_numeric(rows["Gross_Score"], errors="coerce").fillna(0) > 0]
+    return None if rows.empty else rows.iloc[-1].to_dict()
+
+
+def _review_form_values(submission: Any, picked: dict | None) -> dict[str, Any]:
+    """Prefill: the picked card column's fields, then the round's saved score, then Save's defaults."""
+    read_fields = dict((picked or {}).get("fields") or {})
+    existing = _review_existing_row(submission) or {}
+    values: dict[str, Any] = {}
+    for key in LEAGUE_SCORECARD_FIELD_KEYS:
+        if key in read_fields and not _blank(read_fields[key]):
+            values[key] = read_fields[key]
+        elif not _blank(existing.get(REVIEW_SCORE_COLUMNS[key])):
+            values[key] = existing[REVIEW_SCORE_COLUMNS[key]]
+        else:
+            values[key] = REVIEW_DEFAULTS.get(key, "")
+    try:
+        values["date"] = datetime.strptime(str(values["date"])[:10], "%Y-%m-%d").date()
+    except ValueError:
+        values["date"] = date.today()
+    values["venue"] = str(values["venue"] or "")
+    for key in REVIEW_DEFAULTS:
+        try:
+            values[key] = int(float(values[key]))
+        except (TypeError, ValueError):
+            values[key] = REVIEW_DEFAULTS[key]
+    return values
+
+
+def _render_review_form(submission: Any, picked: dict | None) -> tuple[dict[str, Any], bool, bool, str]:
+    """The fields to approve (prefilled), a reject reason, and the two buttons. Keys follow the picked column."""
+    values = _review_form_values(submission, picked)
+    suffix = f"{submission.id}_{(picked or {}).get('index', 'none')}"
+    with st.form(f"_gco_review_form_{submission.id}"):
+        c1, c2 = st.columns(2)
+        form_values: dict[str, Any] = {
+            "date": c1.date_input("日期 Date", value=values["date"], key=f"_gco_review_date_{suffix}"),
+            "venue": c2.text_input("场地 Venue", value=values["venue"], key=f"_gco_review_venue_{suffix}").strip(),
+        }
+        columns = st.columns(4)
+        for i, key in enumerate(REVIEW_DEFAULTS):
+            form_values[key] = int(columns[i % 4].number_input(
+                REVIEW_FIELD_LABELS[key], value=int(values[key]), step=1,
+                min_value=0 if key not in ("net",) else None, key=f"_gco_review_{key}_{suffix}"))
+        reason = st.text_input("拒绝原因 Reject reason", key=f"_gco_review_reason_{submission.id}")
+        b1, b2 = st.columns(2)
+        approve = b1.form_submit_button("✅ 通过 Approve", width="stretch")
+        reject = b2.form_submit_button("❌ 拒绝 Reject", width="stretch")
+    return form_values, approve, reject, reason
+
+
 def _render_review_decided(submission: Any) -> None:
     st.markdown(
         f"**Status:** `{submission.status}` · **Decided by:** {submission.decided_by or '—'} · "
@@ -480,6 +557,7 @@ def _render_review_detail(workflow: Any, submission: Any) -> None:
             )
     for check in review.get("checks") or []:
         st.warning(_review_check_text(check))
+    _render_review_form(submission, picked)
 
 
 def _render_pending_scorecards(workflow: Any) -> None:
