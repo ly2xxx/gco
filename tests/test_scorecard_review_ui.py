@@ -138,20 +138,32 @@ def test_pending_queue_renders_picker_image_check_and_warnings(review_page):
     assert "🗂️ 待审核计分卡 Pending scorecards (1)" in labels
     assert labels.index("🗂️ 待审核计分卡 Pending scorecards (1)") < next(
         i for i, label in enumerate(labels) if "Record / Edit Scores" in label)
-    assert at.selectbox(key="_gco_review_submission").options == ["Neo · 2026个人联赛 · Game 3 · 2026-06-23 10:11"]
+    picker = at.selectbox(key="_gco_review_submission")
+    assert picker.options == ["Neo · 2026个人联赛 · Game 3 · 2026-06-23 10:11"] and picker.value == "s1"
     assert PNG in review_page.calls["images"]
     assert review_page.calls["checks"][-1] == ("Neo", {"Par": {1: 4, 2: 4}}, {"Score": {1: 4, 2: 5}}, {"Score": 36})
     assert any("replace the existing score" in w.value for w in at.warning)
 
 
-def test_picker_defaults_to_first_column_when_no_label_matches_and_can_switch(review_page):
+def test_picker_picks_nobody_when_no_label_matches_then_admin_chooses(review_page):
     players = [{"index": 0, "label": "王", "hole_scores": {1: 5}, "fields": {"gross": 93}},
                {"index": 1, "label": "李杨", "hole_scores": {1: 4}, "fields": {"gross": 88}}]
-    at = review_page(workflow=_workflow(FakeStore([_submission()], {"s1": PNG})), review=_review(players=players))
+    at = review_page(workflow=_workflow(FakeStore([_submission(player="Trinity")], {"s1": PNG})),
+                     review=_review(players=players))
     picker = at.selectbox(key="_gco_review_card_player_s1")
-    assert picker.value == 0 and review_page.calls["checks"][-1][0] == "王"
+    assert picker.value is None and review_page.calls["checks"] == []
+    assert at.number_input(key="_gco_review_gross_s1_none").value == 72  # nobody else's scores prefilled
     picker.set_value(1).run()
     assert not at.exception and review_page.calls["checks"][-1][0] == "李杨"
+    assert at.number_input(key="_gco_review_gross_s1_1").value == 88
+
+
+def test_same_round_twice_in_one_minute_are_both_offered(review_page):
+    store = FakeStore([_submission("s1"), _submission("s2")])
+    at = review_page(workflow=_workflow(store), review=_review(players=[]))
+    assert not at.exception
+    assert len(at.selectbox(key="_gco_review_submission").options) == 2
+    assert "🗂️ 待审核计分卡 Pending scorecards (2)" in _expander_labels(at)
 
 
 def test_pending_submission_without_image_still_renders_check_and_warnings(review_page):
@@ -367,3 +379,40 @@ def test_readme_documents_scorecard_submissions():
     for part in ("GCO_CHECKPOINT_DB_URL", "LEAGUE_UPLOAD_CODE", "session pooler", "Players", "Admins", "paused",
                  "only disables this feature", "Approve", "Reject"):
         assert part in section, part
+
+
+# ---------------------------------------------------------------- end to end: the page through the real workflow
+
+def test_approve_through_the_real_workflow_writes_the_save_row(review_page, monkeypatch):
+    """No stub for decide: the real LangGraph graph (in-memory) and write-back, with GitHub calls recorded."""
+    import data
+    import league_scorecard
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    monkeypatch.setattr(league_scorecard, "normalize_mime_type", lambda mime, image: "image/png")
+    store = scorecard_workflow.InMemorySubmissionStore()
+    read = lambda image, mime: league_scorecard.LeagueScorecardPlayersResult(  # noqa: E731
+        players=[league_scorecard.ScorecardPlayerEntry(0, "Trinity", {"gross": 9, "date": "2026-06-21"}, {1: 4, 2: 5})],
+        pars={1: 4, 2: 4})
+    app = scorecard_workflow.build_graph(store, checkpointer=InMemorySaver(), read=read)
+    submission = scorecard_workflow.submit_scorecard(app, store, player="Trinity", tournament=TOURNAMENT, game=2,
+                                                     image_bytes=PNG, mime_type="image/png", file_name="card.png")
+    saved, uploads = [], []
+    monkeypatch.setattr(data, "save_scores", lambda df: saved.append(df.copy()))
+    monkeypatch.setattr(data, "github_upload_image", lambda image, name: uploads.append(name) or True)
+
+    real_review = scorecard_workflow.review
+    at = review_page(workflow=SimpleNamespace(app=app, store=store, unavailable_reason=""))
+    monkeypatch.setattr(scorecard_workflow, "review", real_review)
+    at.run()
+    suffix = f"{submission.id}_0"
+    assert at.number_input(key=f"_gco_review_gross_{suffix}").value == 9
+    at.number_input(key=f"_gco_review_gross_{suffix}").set_value(90)
+    at.text_input(key=f"_gco_review_venue_{suffix}").input("Test Course")
+    _click(at, "Approve")
+    assert not at.exception
+    assert store.get(submission.id).status == "approved"
+    row = saved[-1][(saved[-1]["Player"] == "Trinity") & (saved[-1]["Game"] == "Game 2")].iloc[0]
+    assert (row["Gross_Score"], row["Date"], row["Venue"], row["Game_No"]) == (90, "2026-06-21", "Test Course", 2)
+    assert uploads == [f"league_2026个人联赛_Game_2_Trinity_{submission.created_at:%Y%m%d%H%M%S}.png"]
+    assert any("Approved" in s.value for s in at.success)

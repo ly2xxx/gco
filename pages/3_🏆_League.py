@@ -440,17 +440,24 @@ def _review_read_players(review: dict | None) -> list[dict]:
 
 
 def _review_picked_player(submission: Any, review: dict | None) -> dict | None:
-    """The column on the card the admin picked: by default the one labelled with the submitter, else the first."""
+    """The column on the card the admin picked: by default the one labelled with the submitter. When no label
+    matches, nobody is picked until the admin chooses, so another player's scores are never prefilled."""
     players = _review_read_players(review)
     if not players:
         return None
     labels = [str(p.get("label", "")) for p in players]
-    default = labels.index(submission.player) if submission.player in labels else 0
+    options: list[int | None] = list(range(len(players)))
+    if submission.player in labels:
+        default = labels.index(submission.player)
+    else:
+        options.insert(0, None)
+        default = 0
     index = st.selectbox(
-        "卡上的球员 Player on the card", range(len(players)), index=default,
-        format_func=lambda i: labels[i] or f"#{i + 1}", key=f"_gco_review_card_player_{submission.id}",
+        "卡上的球员 Player on the card", options, index=default,
+        format_func=lambda i: "— 选择卡上的球员 Choose the player on the card —" if i is None else (labels[i] or f"#{i + 1}"),
+        key=f"_gco_review_card_player_{submission.id}",
     )
-    return players[index]
+    return None if index is None else players[index]
 
 
 REVIEW_DEFAULTS: dict[str, int] = {"net": 0, "gross": 72, "stableford": 36, "eagles": 0, "birdies": 0, "pars": 0,
@@ -602,9 +609,11 @@ def _render_pending_scorecards(workflow: Any) -> None:
             if last is None or last.status == "pending":
                 st.caption(REVIEW_EMPTY_TEXT)
             return
-        labels = {_review_submission_label(s): s.id for s in pending}
-        selected_label = st.selectbox("待审核 Pending submission", list(labels), key="_gco_review_submission")
-        submission = workflow.store.get(labels[selected_label])
+        # Keyed by id: two cards for the same round in the same minute have the same label.
+        labels = {s.id: _review_submission_label(s) for s in pending}
+        selected_id = st.selectbox("待审核 Pending submission", list(labels), format_func=labels.__getitem__,
+                                   key="_gco_review_submission")
+        submission = workflow.store.get(selected_id)
         if submission is None:
             return
         if submission.status != "pending":
