@@ -243,3 +243,108 @@ def test_review_returns_none_when_not_waiting_or_unknown(league, no_scores):
     never_invoked = _submit(store, None)
     assert sw.review(app, "unknown") is None
     assert sw.review(app, never_invoked.id) is None
+
+
+# ---------------------------------------------------------------- decisions and the Save-equivalent write-back
+
+from datetime import date  # noqa: E402
+
+FIELDS = {"date": date(2026, 6, 23), "venue": "  Course A  ", "net": 2, "gross": 90, "stableford": 33,
+          "eagles": 0, "birdies": 2, "pars": 8, "bogeys": 6, "double_bogeys_or_worse": 2}
+
+
+def _waiting(league_fixture, writes):
+    store = sw.InMemorySubmissionStore()
+    app = sw.build_graph(store, checkpointer=InMemorySaver(), read=FakeRead(_readable(gross=9)),
+                         write=lambda *args: writes.append(args))
+    return store, app, _submit(store, app)
+
+
+@pytest.mark.parametrize("fields", [
+    {k: v for k, v in FIELDS.items() if k != "venue"},
+    {**FIELDS, "bogeys": 7},           # counts total 19
+    {**FIELDS, "pars": "many"},
+])
+def test_decide_approve_requires_all_ten_fields_and_counts_at_most_18(league, no_scores, fields):
+    writes = []
+    store, app, submission = _waiting(league, writes)
+    assert sw.decide(app, store, submission.id, action="approve", fields=fields, admin="Admin") == "invalid"
+    assert writes == [] and store.get(submission.id).status == "pending"
+    assert sw.review(app, submission.id) is not None
+
+
+def test_decide_approve_writes_and_marks_approved(league, no_scores):
+    writes = []
+    store, app, submission = _waiting(league, writes)
+    assert sw.decide(app, store, submission.id, action="approve", fields=FIELDS, admin="Admin") == "approved"
+    assert len(writes) == 1
+    written_submission, written_fields, image, admin = writes[0]
+    assert written_submission.id == submission.id and image == b"jpeg" and admin == "Admin"
+    assert written_fields["gross"] == 90
+    assert store.get(submission.id).status == "approved"
+    assert sw.review(app, submission.id) is None
+
+
+def test_decide_reject_records_admin_time_and_reason(league, no_scores):
+    writes = []
+    store, app, submission = _waiting(league, writes)
+    assert sw.decide(app, store, submission.id, action="reject", fields=None, admin="Admin", reason="blurry") == "rejected"
+    decided = store.get(submission.id)
+    assert (decided.status, decided.decided_by, decided.reason) == ("rejected", "Admin", "blurry")
+    assert decided.decided_at is not None and writes == []
+
+
+def test_decide_refuses_non_waiting_submission(league, no_scores):
+    writes = []
+    store, app, submission = _waiting(league, writes)
+    never_invoked = _submit(store, None)
+    assert sw.decide(app, store, never_invoked.id, action="approve", fields=FIELDS, admin="A") == "not_waiting"
+    assert sw.decide(app, store, submission.id, action="approve", fields=FIELDS, admin="A") == "approved"
+    assert sw.decide(app, store, submission.id, action="reject", fields=None, admin="B", reason="x") == "not_waiting"
+    assert sw.decide(app, store, "unknown", action="reject", fields=None, admin="B") == "not_waiting"
+    assert store.get(submission.id).status == "approved" and len(writes) == 1
+
+
+def test_decide_rejects_unknown_action(league, no_scores):
+    store, app, submission = _waiting(league, [])
+    assert sw.decide(app, store, submission.id, action="maybe", fields=FIELDS, admin="A") == "invalid"
+
+
+def _fixed_submission(game=3, created_at=datetime(2026, 6, 23, 10, 11, 12, tzinfo=timezone.utc), file_name="card.JPG"):
+    return sw.Submission(id="20260623101112-abcdef12", player="Neo", tournament=TOURNAMENT, game=game,
+                         mime_type="image/jpeg", file_name=file_name, status="pending", created_at=created_at)
+
+
+def test_score_row_matches_save_mapping():
+    row = sw.score_row(_fixed_submission(), FIELDS, "Admin")
+    assert list(row) == ["Player", "Tournament", "Game", "Game_No", "Date", "Venue", "Net_Score", "Gross_Score",
+                         "Stableford", "Eagles", "Birdies", "Pars", "Bogeys", "Double_Bogeys", "Updated_At",
+                         "Updated_By"]
+    assert row["Game"] == "Game 3" and row["Game_No"] == 3 and row["Date"] == "2026-06-23"
+    assert row["Venue"] == "Course A" and row["Gross_Score"] == 90 and row["Double_Bogeys"] == 2
+    assert row["Updated_By"] == "Admin" and re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", row["Updated_At"])
+    assert sw.score_row(_fixed_submission(), {**FIELDS, "date": "2026-06-24"}, "A")["Date"] == "2026-06-24"
+
+
+def test_write_approved_score_replaces_existing_row_and_is_idempotent(monkeypatch):
+    other = {"Player": "Jacky", "Tournament": TOURNAMENT, "Game": "Game 1", "Gross_Score": 85}
+    old = {"Player": "Neo", "Tournament": TOURNAMENT, "Game": "Game 1", "Gross_Score": 99}
+    saved, uploads = [], []
+    monkeypatch.setattr(data, "load_scores", lambda: saved[-1] if saved else pd.DataFrame([other, old]))
+    monkeypatch.setattr(data, "save_scores", lambda df: saved.append(df.copy()))
+    monkeypatch.setattr(data, "github_upload_image", lambda image, name: uploads.append((image, name)) or True)
+    submission = _fixed_submission(game=1)
+    sw.write_approved_score(submission, FIELDS, b"img", "Admin")
+    sw.write_approved_score(submission, FIELDS, b"img", "Admin")
+    final = saved[-1]
+    neo = final[(final["Player"] == "Neo") & (final["Game"] == "Game 1")]
+    assert len(neo) == 1 and int(neo.iloc[0]["Gross_Score"]) == 90
+    assert len(final[final["Player"] == "Jacky"]) == 1
+    assert uploads[0] == uploads[1] == (b"img", "league_2026个人联赛_Game_1_Neo_20260623101112.jpg")
+
+
+def test_upload_name_matches_saved_card_lookup(tmp_path):
+    name = sw._upload_name(_fixed_submission(game=5))
+    (tmp_path / name).write_bytes(b"x")
+    found = league_scorecard.find_saved_scorecard(TOURNAMENT, "Game 5", "Neo", directory=str(tmp_path))
+    assert found is not None and found.filename == name

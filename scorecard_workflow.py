@@ -6,14 +6,16 @@ Submissions and their images live in a SubmissionStore; the graph's paused state
 from __future__ import annotations
 
 import hmac
+import mimetypes
 import uuid
 from dataclasses import asdict, dataclass, is_dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol, TypedDict
 
 import pandas as pd
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import interrupt
+from langgraph.types import Command, interrupt
 
 import data
 import league_scorecard
@@ -150,6 +152,74 @@ def submit_scorecard(
     return submission
 
 
+# ---------------------------------------------------------------- write-back: the same row as the League page's Save
+
+COUNT_FIELDS = ("eagles", "birdies", "pars", "bogeys", "double_bogeys_or_worse")
+MAX_COUNTED_HOLES = 18
+
+
+def _iso_date(value: Any) -> str:
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()[:10]
+    return str(value)
+
+
+def score_row(submission: Submission, fields: Mapping[str, Any], admin: str) -> dict[str, Any]:
+    """The row Save writes for this round, from the admin's approved fields."""
+    return {
+        "Player": submission.player,
+        "Tournament": submission.tournament,
+        "Game": f"Game {submission.game}",
+        "Game_No": int(submission.game),
+        "Date": _iso_date(fields["date"]),
+        "Venue": str(fields["venue"]).strip(),
+        "Net_Score": int(fields["net"]),
+        "Gross_Score": int(fields["gross"]),
+        "Stableford": int(fields["stableford"]),
+        "Eagles": int(fields["eagles"]),
+        "Birdies": int(fields["birdies"]),
+        "Pars": int(fields["pars"]),
+        "Bogeys": int(fields["bogeys"]),
+        "Double_Bogeys": int(fields["double_bogeys_or_worse"]),
+        "Updated_At": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "Updated_By": admin,
+    }
+
+
+def upsert_score(df: pd.DataFrame, row: Mapping[str, Any]) -> pd.DataFrame:
+    """Replace any row for the same Player, Tournament and Game with ``row``, as Save does."""
+    df = df.copy()
+    if not df.empty and {"Player", "Tournament", "Game"} <= set(df.columns):
+        same = (df["Player"] == row["Player"]) & (df["Tournament"] == row["Tournament"]) & (df["Game"] == row["Game"])
+        df = df[~same]
+    return pd.concat([df, pd.DataFrame([dict(row)])], ignore_index=True)
+
+
+def _upload_name(submission: Submission) -> str:
+    """Save's card name, timestamped with the submission time, so a retried upload uses the same name."""
+    stem = (f"league_{submission.tournament}_Game {submission.game}_{submission.player}_"
+            f"{submission.created_at:%Y%m%d%H%M%S}")
+    ext = Path(submission.file_name).suffix.lower() or mimetypes.guess_extension(submission.mime_type) or ".jpg"
+    return (stem + ext).replace(" ", "_")
+
+
+def write_approved_score(submission: Submission, fields: Mapping[str, Any], image_bytes: bytes, admin: str) -> None:
+    """Write the approved round like Save: replace the row, save (CSV + GitHub push), upload the card."""
+    updated = upsert_score(_scores_frame(), score_row(submission, fields, admin))
+    data.save_scores(updated)
+    data.github_upload_image(image_bytes, _upload_name(submission))
+
+
+def _valid_approval_fields(fields: Mapping[str, Any] | None) -> bool:
+    if not isinstance(fields, Mapping) or any(key not in fields for key in league_scorecard.LEAGUE_SCORECARD_FIELD_KEYS):
+        return False
+    try:
+        counts = [int(fields[key]) for key in COUNT_FIELDS]
+    except (TypeError, ValueError):
+        return False
+    return all(count >= 0 for count in counts) and sum(counts) <= MAX_COUNTED_HOLES
+
+
 # ---------------------------------------------------------------- the graph: read, check, wait for an admin
 
 MAX_READ_ATTEMPTS = 2
@@ -251,6 +321,32 @@ def _request_approval_node(state: GraphState) -> GraphState:
     return {"decision": decision} if isinstance(decision, dict) else {}
 
 
+def _write_back_node(store: SubmissionStore, write: Callable[[Submission, Mapping[str, Any], bytes, str], None]):
+    def write_back(state: GraphState) -> GraphState:
+        decision = state.get("decision") or {}
+        submission = store.get(state["submission_id"])
+        if submission is None:
+            return {}
+        write(submission, decision.get("fields") or {}, store.image(submission.id) or b"", decision.get("admin", ""))
+        store.decide(submission.id, STATUS_APPROVED, decision.get("admin", ""), "")
+        return {}
+
+    return write_back
+
+
+def _record_rejection_node(store: SubmissionStore):
+    def record_rejection(state: GraphState) -> GraphState:
+        decision = state.get("decision") or {}
+        store.decide(state["submission_id"], STATUS_REJECTED, decision.get("admin", ""), decision.get("reason", ""))
+        return {}
+
+    return record_rejection
+
+
+def _route_decision(state: GraphState) -> str:
+    return "write_back" if (state.get("decision") or {}).get("action") == "approve" else "record_rejection"
+
+
 def _route_after_validate(state: GraphState) -> str:
     unreadable = any(check.get("type") == "unreadable_card" for check in state.get("checks", []))
     if unreadable and int(state.get("attempts", 0)) < MAX_READ_ATTEMPTS:
@@ -263,17 +359,22 @@ def build_graph(
     *,
     checkpointer: Any,
     read: Callable[[bytes, str], Any] = league_scorecard.read_league_scorecard_players,
-    write: Callable[[Submission, Mapping[str, Any], bytes, str], None] | None = None,
+    write: Callable[[Submission, Mapping[str, Any], bytes, str], None] = write_approved_score,
 ) -> Any:
-    """read_card -> validate -> (retry an unreadable card once) -> request_approval (waits for an admin)."""
+    """read_card -> validate -> (retry an unreadable card once) -> request_approval (waits for an admin)
+    -> write_back (approve) or record_rejection (reject)."""
     graph = StateGraph(GraphState)
     graph.add_node("read_card", _read_card_node(store, read))
     graph.add_node("validate", _validate_node(store))
     graph.add_node("request_approval", _request_approval_node)
+    graph.add_node("write_back", _write_back_node(store, write))
+    graph.add_node("record_rejection", _record_rejection_node(store))
     graph.add_edge(START, "read_card")
     graph.add_edge("read_card", "validate")
     graph.add_conditional_edges("validate", _route_after_validate, ["read_card", "request_approval"])
-    graph.add_edge("request_approval", END)
+    graph.add_conditional_edges("request_approval", _route_decision, ["write_back", "record_rejection"])
+    graph.add_edge("write_back", END)
+    graph.add_edge("record_rejection", END)
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -287,3 +388,24 @@ def review(app: Any, submission_id: str) -> dict[str, Any] | None:
         return None
     value = state.tasks[0].interrupts[0].value
     return value if isinstance(value, dict) else None
+
+
+def decide(
+    app: Any,
+    store: SubmissionStore,
+    submission_id: str,
+    *,
+    action: str,
+    fields: Mapping[str, Any] | None,
+    admin: str,
+    reason: str = "",
+) -> str:
+    """Resume a waiting submission: "approved", "rejected", "invalid" (bad action or fields), or "not_waiting"."""
+    submission = store.get(submission_id)
+    if submission is None or submission.status != STATUS_PENDING or review(app, submission_id) is None:
+        return "not_waiting"
+    if action not in ("approve", "reject") or (action == "approve" and not _valid_approval_fields(fields)):
+        return "invalid"
+    app.invoke(Command(resume={"action": action, "fields": dict(fields or {}), "admin": admin, "reason": reason}),
+               _thread_config(submission_id))
+    return STATUS_APPROVED if action == "approve" else STATUS_REJECTED
