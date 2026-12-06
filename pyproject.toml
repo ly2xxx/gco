@@ -14,6 +14,10 @@ dependencies = [
     "pymupdf4llm>=1.27.2.2",
     "markitdown[docx,pdf,pptx,xlsx,xls]>=0.1.5",
     "pydantic>=2",
+    "langgraph==1.2.25",
+    "langgraph-checkpoint-postgres==3.2.1",
+    "psycopg[binary]==3.3.9",
+    "psycopg-pool==3.3.3",
 ]
 
 [project.optional-dependencies]
