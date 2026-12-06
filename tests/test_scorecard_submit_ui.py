@@ -106,3 +106,101 @@ def test_open_workflow_cached_across_reruns(league_page):
     at = league_page(workflow=counting)
     at.run()
     assert not at.exception and len(calls) == 1
+
+
+# ---------------------------------------------------------------- the form and My submissions
+
+TOURNAMENT = "2026个人联赛"
+OK = {"_gco_upload_code_ok": True}
+
+
+class FakeUpload:
+    name, type = "card.jpg", "image/jpeg"
+
+    def getvalue(self):
+        return b"card-bytes"
+
+
+@pytest.fixture
+def small_league(monkeypatch):
+    import data
+    monkeypatch.setattr(data, "PLAYERS", ["Neo", "Trinity"])
+    assert list(data.LEAGUE_TOURNAMENTS) == [TOURNAMENT] and data.LEAGUE_TOURNAMENTS[TOURNAMENT]["games"] == 6
+
+
+def _submission(status, decided_by=None, reason="", player="Neo"):
+    return scorecard_workflow.Submission(
+        id=f"20260623101100-{status[:8]:0<8}", player=player, tournament=TOURNAMENT, game=1, mime_type="image/jpeg",
+        file_name="c.jpg", status=status, created_at=datetime(2026, 6, 23, 10, 11, tzinfo=timezone.utc),
+        decided_by=decided_by, reason=reason)
+
+
+def test_correct_code_reveals_form_options(league_page, small_league):
+    at = league_page(workflow=_available(), code_ok=True)
+    at.text_input(key="_gco_upload_code").input("secret").run()
+    assert not at.exception
+    assert at.selectbox(key="_gco_submit_player").options == ["Neo", "Trinity"]
+    assert at.selectbox(key="_gco_submit_tournament").options == [TOURNAMENT]
+    assert at.selectbox(key="_gco_submit_game").options == [f"Game {n}" for n in range(1, 7)]
+    assert "Submit" in at.button(key="_gco_submit_scorecard").label
+
+
+def test_submit_calls_submit_scorecard_with_upload_and_flashes(league_page, small_league, monkeypatch):
+    import streamlit
+    calls = []
+    monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: FakeUpload() if k.get("key") == "_gco_submit_card" else None)
+    monkeypatch.setattr(scorecard_workflow, "submit_scorecard",
+                        lambda app, store, **kwargs: calls.append((app, store, kwargs)) or _submission("pending"))
+    workflow = _available()
+    at = league_page(workflow=workflow, session=OK)
+    at.selectbox(key="_gco_submit_game").set_value(3).run()
+    at.button(key="_gco_submit_scorecard").click().run()
+    assert not at.exception
+    assert len(calls) == 1
+    app, store, kwargs = calls[0]
+    assert app is workflow.app and store is workflow.store
+    assert kwargs == {"player": "Neo", "tournament": TOURNAMENT, "game": 3, "image_bytes": b"card-bytes",
+                      "mime_type": "image/jpeg", "file_name": "card.jpg"}
+    shown = [s.value for s in at.success] + [t.value for t in at.toast]
+    assert any("Submitted — waiting for admin approval" in value for value in shown)
+
+
+def test_submit_shows_the_reason_when_the_card_is_refused(league_page, small_league, monkeypatch):
+    import streamlit
+    monkeypatch.setattr(streamlit, "file_uploader", lambda *a, **k: FakeUpload() if k.get("key") == "_gco_submit_card" else None)
+
+    def refuse(app, store, **kwargs):
+        raise ValueError("the scorecard must be an image")
+    monkeypatch.setattr(scorecard_workflow, "submit_scorecard", refuse)
+    at = league_page(workflow=_available(), session=OK)
+    at.button(key="_gco_submit_scorecard").click().run()
+    assert not at.exception
+    assert [e.value for e in at.error if "must be an image" in e.value]
+
+
+def test_submit_without_a_photo_asks_for_one(league_page, small_league, monkeypatch):
+    called = []
+    monkeypatch.setattr(scorecard_workflow, "submit_scorecard", lambda *a, **k: called.append(1))
+    at = league_page(workflow=_available(), session=OK)
+    at.button(key="_gco_submit_scorecard").click().run()
+    assert not at.exception and called == []
+    assert [e.value for e in at.error if "scorecard photo" in e.value]
+
+
+def test_my_submissions_lists_status_details(league_page, small_league):
+    store = FakeStore([_submission("pending"), _submission("rejected", decided_by="Admin", reason="blurry"),
+                       _submission("approved", player="Trinity")])
+    at = league_page(workflow=_available(store), session=OK)
+    assert not at.exception
+    assert any("My submissions" in s.value for s in at.subheader)
+    rows = [m.value for m in at.markdown if m.value.startswith("- `")]
+    assert rows == ["- `pending` · 2026个人联赛 · Game 1 · 2026-06-23 10:11",
+                    "- `rejected` · 2026个人联赛 · Game 1 · 2026-06-23 10:11 · Decided by: Admin · Reason: blurry"]
+    assert (None, "Neo") in store.list_calls
+
+
+def test_my_submissions_empty_list_has_no_rows_or_error(league_page, small_league):
+    at = league_page(workflow=_available(FakeStore()), session=OK)
+    assert not at.exception and not at.error
+    assert not [m.value for m in at.markdown if m.value.startswith("- `")]
+    assert any("No submissions yet" in c.value for c in at.caption)
