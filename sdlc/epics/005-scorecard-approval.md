@@ -5,7 +5,7 @@ Design: [`docs/scorecard-approval.md`](../../docs/scorecard-approval.md) · Base
 | Piece | Repository | Feature | Issue | Pull request | Status |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | 1: The approval workflow | gco | 026-scorecard-approval-piece-1-approval-work | #145 | #150 (+ #151) | merged |
-| 2: Players submit a scorecard | gco | | | | planned |
+| 2: Players submit a scorecard | gco | 027-scorecard-approval-piece-2-player-submit | #153 | #156 (+ #157) | merged |
 | 3: Admins review and approve | gco | | | | planned |
 | 4: gco dev instances get a checkpoint database | microservices-lab | | | | planned |
 
@@ -26,7 +26,7 @@ The same status file is kept in both repositories.
 
 ## Next
 
-Start piece 2 in gco.
+Start piece 3 in gco.
 
 ## Deviations and follow-ups
 - Piece 1: `_configured_value` takes a sequence (`(name,)`); the CI job runs `uv run python -m pytest`
@@ -34,3 +34,7 @@ Start piece 2 in gco.
   follow-up #151: the write-back loads scores without a fallback (a read error would have saved over an empty
   table), a failed write stays pending and can be retried, and an already-decided submission is not written.
   Not testable here: Supabase's session pooler, a paused project.
+- Piece 2: `section(st, …)`/`flash(st, …)` signatures; the import of `scorecard_workflow` must come after the
+  `league_scorecard` reload (phase 1 broke the redeploy test; phase 2 moved it; #157 also reloads
+  `scorecard_workflow` itself). Kept against the review: the bilingual `📤 提交 Submit` label, and empty "Decided
+  by / Reason" omitted. #157 adds a test that an unreachable database leaves the admin form in place.
