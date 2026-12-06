@@ -32,7 +32,7 @@ def _render_reads(traces: list[league_scorecard.ScorecardReadTrace]) -> None:
     """
     for trace in traces:
         fmt, result = trace.response_format, trace.result
-        st.caption(f"**{fmt}** · {trace.model} · {trace.image_bytes:,} bytes · {trace.elapsed_seconds:.1f} s")
+        st.caption(league_scorecard.scorecard_trace_caption(trace))
         if result.unavailable_reason is not None:
             st.error(result.unavailable_reason)
         if result.players:

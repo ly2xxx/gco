@@ -13,6 +13,8 @@ from datetime import datetime
 
 import streamlit as st
 
+from llm_route import LlmRoute, current_route, litellm_model
+
 OLLAMA_CHAT_URL: str = "https://ollama.com/api/chat"
 OLLAMA_API_KEY_SECRET: str = "OLLAMA_API_KEY"
 OLLAMA_MODEL_SECRET: str = "OLLAMA_MODEL"
@@ -84,7 +86,13 @@ class AISummaryError(Exception):
 
 
 def get_ai_config() -> tuple[str, str]:
-    """Return (api_key, model) read from st.secrets; ("", "") when unavailable. Never raises."""
+    """Return (api_key, model) read from st.secrets; ("", "") when unavailable. Never raises.
+
+    On the LiteLLM route (see llm_route) it is the gateway's key and the summary model alias.
+    """
+    route = current_route()
+    if route.kind == "litellm":
+        return route.api_key or "", litellm_model("summary")
     try:
         api_key = st.secrets.get(OLLAMA_API_KEY_SECRET, "")
         model = st.secrets.get(OLLAMA_MODEL_SECRET, "")
@@ -137,13 +145,55 @@ def build_summary_prompt(
     return "\n".join(lines)
 
 
+def _call_litellm_chat(route: LlmRoute, model: str, prompt: str, system_message: str) -> str:
+    """The chat request in OpenAI format to the LiteLLM gateway; same errors as the direct call."""
+    payload = {
+        "model": model,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": system_message},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    request = urllib.request.Request(
+        route.base_url.rstrip("/") + "/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {route.api_key}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            status = int(getattr(response, "status", 200))
+            raw = response.read()
+        if status not in (200, 201):
+            raise AISummaryError(CALL_FAILED_MESSAGE.format(detail=f"HTTP {status}"))
+    except AISummaryError:
+        raise
+    except Exception as exc:  # HTTPError, URLError, timeout, socket errors
+        raise AISummaryError(CALL_FAILED_MESSAGE.format(detail=str(exc))) from exc
+
+    try:
+        content = json.loads(raw.decode("utf-8"))["choices"][0]["message"]["content"]
+    except Exception as exc:
+        raise AISummaryError(CALL_FAILED_MESSAGE.format(detail="响应格式无法解析")) from exc
+    if not isinstance(content, str) or not content.strip():
+        raise AISummaryError(EMPTY_RESPONSE_MESSAGE)
+    return content.strip()
+
+
 def _call_ollama_chat(
     api_key: str,
     model: str,
     prompt: str,
     system_message: str = SYSTEM_MESSAGE,
 ) -> str:
-    """Single seam for the outbound Ollama Cloud chat request; never reads secrets."""
+    """Single seam for the outbound chat request; never reads secrets.
+
+    On the LiteLLM route it goes to the gateway; otherwise to Ollama Cloud, unchanged.
+    """
+    route = current_route()
+    if route.kind == "litellm":
+        return _call_litellm_chat(route, model, prompt, system_message)
     payload = {
         "model": model,
         "stream": False,

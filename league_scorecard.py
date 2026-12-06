@@ -23,6 +23,8 @@ from typing import Any, Callable, Iterable, Mapping, MutableMapping, Sequence
 
 from pydantic import BaseModel, model_validator
 
+from llm_route import LITELLM_UNAVAILABLE, LlmRoute, current_route, litellm_model
+
 # The file this module was loaded from, by modification time. A redeploy replaces the
 # file but a running Streamlit app keeps the imported module, so pages compare this
 # with the file on disk and reload the module when they differ.
@@ -245,6 +247,7 @@ class ScorecardReadTrace:
     elapsed_seconds: float
     raw_body: str
     result: LeagueScorecardPlayersResult
+    route: str = "direct"  # "litellm" when the read went through the LiteLLM gateway
 
 
 def normalize_field_name(name: object) -> str | None:
@@ -669,6 +672,8 @@ def _configured_value(names: Sequence[str]) -> str | None:
 
 
 def _scorecard_model() -> str:
+    if current_route().kind == "litellm":
+        return litellm_model("scorecard")
     return _configured_value(MODEL_ENV_NAMES) or DEFAULT_SCORECARD_MODEL
 
 
@@ -716,8 +721,80 @@ def _describe_ollama_body(body: str) -> str:
     return f"{' '.join(stats) or 'no stats'} | reply ({len(str(reply_text))} chars): {_excerpt(reply_text)}"
 
 
+def _payload_image_base64(payload: dict[str, Any]) -> str:
+    images = payload.get("images")
+    if isinstance(images, (list, tuple)):
+        return str(images[0]) if images else ""
+    return str(images or "")
+
+
+def _post_litellm_scorecard(payload: dict[str, Any], route: LlmRoute, timeout_seconds: float) -> str:
+    """The generate payload as an OpenAI chat request to the LiteLLM gateway.
+
+    Returns a generate-shaped body (``{"response": <model JSON>, "done": true}``) so callers parse it
+    exactly like an Ollama reply, and raises the same ``ScorecardRequestError`` messages.
+    """
+    image_b64 = _payload_image_base64(payload)
+    try:
+        mime = normalize_mime_type(None, base64.b64decode(image_b64, validate=False)) or "image/jpeg"
+    except Exception:
+        mime = "image/jpeg"
+    schema = payload.get("format")
+    response_format = ({"type": "json_schema", "json_schema": {"name": "scorecard_players", "schema": schema}}
+                       if isinstance(schema, dict) else {"type": "json_object"})
+    body = {
+        "model": payload["model"],
+        "stream": False,
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": str(payload.get("prompt", ""))},
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{image_b64}"}},
+        ]}],
+        "response_format": response_format,
+    }
+    request = urllib.request.Request(
+        route.base_url.rstrip("/") + "/v1/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {route.api_key}"},
+        method="POST",
+    )
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+            status = int(getattr(response, "status", 200))
+            text = response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        log.warning("litellm error: http %s after %.1fs", exc.code, time.monotonic() - started)
+        raise ScorecardRequestError(f"http {exc.code}") from exc
+    except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
+        timed_out = isinstance(exc, (TimeoutError, socket.timeout)) or isinstance(
+            getattr(exc, "reason", None), (TimeoutError, socket.timeout))
+        reason = "timeout" if timed_out else "network error"
+        log.warning("litellm error: %s after %.1fs: %r", reason, time.monotonic() - started, exc)
+        raise ScorecardRequestError(reason) from exc
+    if not 200 <= status < 300:
+        raise ScorecardRequestError(f"http {status}")
+    try:
+        content = json.loads(text)["choices"][0]["message"]["content"]
+    except Exception as exc:
+        raise ScorecardRequestError("network error") from exc
+    if not isinstance(content, str):
+        raise ScorecardRequestError("network error")
+    log.info("litellm response: model=%s after %.1fs, %s chars", payload["model"], time.monotonic() - started,
+             len(content))
+    return json.dumps({"response": content, "done": True})
+
+
 def _post_ollama_generate(payload: dict[str, Any], timeout_seconds: float) -> str:
-    """POST one generate request and return the raw body. No retry."""
+    """POST one generate request and return the raw body. No retry.
+
+    On the LiteLLM route (see llm_route) the request goes to the gateway instead; otherwise this is
+    the direct Ollama request, unchanged.
+    """
+    route = current_route()
+    if route.kind == "litellm":
+        return _post_litellm_scorecard(payload, route, timeout_seconds)
+    if route.reason == LITELLM_UNAVAILABLE and not _ollama_api_key():
+        raise ScorecardRequestError(LITELLM_UNAVAILABLE)
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     api_key = _ollama_api_key()
     if api_key:
@@ -953,9 +1030,11 @@ def trace_scorecard_read(
     model = model or _scorecard_model()
     response_format = _scorecard_format() if response_format is None else response_format
 
+    route = current_route().kind
+
     def trace(reason=None, body="", elapsed=0.0, result=None):
         result = result or LeagueScorecardPlayersResult([], reason)
-        return ScorecardReadTrace(model, response_format, len(image_bytes), elapsed, body, result)
+        return ScorecardReadTrace(model, response_format, len(image_bytes), elapsed, body, result, route)
 
     if not image_bytes:
         return trace("empty image")
@@ -970,6 +1049,13 @@ def trace_scorecard_read(
     except Exception:
         return trace("service error", elapsed=time.perf_counter() - started)
     return trace(body=body, elapsed=time.perf_counter() - started, result=_players_result_from_body(body))
+
+
+def scorecard_trace_caption(trace: ScorecardReadTrace) -> str:
+    """The Lab's one-line summary of a read; ` · via LiteLLM` only when the gateway was used."""
+    caption = (f"**{trace.response_format}** · {trace.model} · {trace.image_bytes:,} bytes · "
+               f"{trace.elapsed_seconds:.1f} s")
+    return caption + (" · via LiteLLM" if trace.route == "litellm" else "")
 
 
 def trace_scorecard_reply(text: str) -> ScorecardReadTrace:
