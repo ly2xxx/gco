@@ -430,3 +430,62 @@ def test_open_workflow_closes_pool_when_setup_fails(monkeypatch):
     monkeypatch.setattr(sw, "PostgresSaver", Saver)
     workflow = sw.open_workflow()
     assert "no permission" in workflow.unavailable_reason and closed == [True]
+
+
+# ---------------------------------------------------------------- review follow-up: a failed write never loses scores
+
+def test_write_approved_score_does_not_save_when_scores_cannot_be_read(monkeypatch):
+    saved = []
+
+    def broken():
+        raise OSError("scores.csv unreadable")
+    monkeypatch.setattr(data, "load_scores", broken)
+    monkeypatch.setattr(data, "save_scores", lambda df: saved.append(df))
+    monkeypatch.setattr(data, "github_upload_image", lambda *a: saved.append("upload"))
+    with pytest.raises(OSError):
+        sw.write_approved_score(_fixed_submission(game=1), FIELDS, b"img", "Admin")
+    assert saved == []
+
+
+def test_failed_write_keeps_pending_and_approve_again_retries(league, no_scores):
+    attempts = []
+
+    def flaky_write(submission, fields, image, admin):
+        attempts.append(fields["gross"])
+        if len(attempts) == 1:
+            raise OSError("GitHub down")
+    store = sw.InMemorySubmissionStore()
+    app = sw.build_graph(store, checkpointer=InMemorySaver(), read=FakeRead(_readable(gross=9)), write=flaky_write)
+    submission = _submit(store, app)
+    assert sw.decide(app, store, submission.id, action="approve", fields=FIELDS, admin="A") == "failed"
+    assert store.get(submission.id).status == "pending"
+    payload = sw.review(app, submission.id)
+    assert any(c["type"] == "write_failed" for c in payload["checks"])
+    assert sw.decide(app, store, submission.id, action="approve", fields={**FIELDS, "gross": 91}, admin="B") == "approved"
+    assert attempts == [90, 91]
+    assert (store.get(submission.id).status, store.get(submission.id).decided_by) == ("approved", "B")
+    assert sw.review(app, submission.id) is None
+
+
+def test_failed_write_can_still_be_rejected(league, no_scores):
+    def failing_write(*args):
+        raise OSError("GitHub down")
+    store = sw.InMemorySubmissionStore()
+    app = sw.build_graph(store, checkpointer=InMemorySaver(), read=FakeRead(_readable(gross=9)), write=failing_write)
+    submission = _submit(store, app)
+    assert sw.decide(app, store, submission.id, action="approve", fields=FIELDS, admin="A") == "failed"
+    assert sw.decide(app, store, submission.id, action="reject", fields=None, admin="A", reason="give up") == "rejected"
+    assert store.get(submission.id).reason == "give up"
+
+
+def test_write_back_skips_a_submission_already_decided(league, no_scores):
+    writes = []
+    store = sw.InMemorySubmissionStore()
+    app = sw.build_graph(store, checkpointer=InMemorySaver(), read=FakeRead(_readable(gross=9)),
+                         write=lambda *a: writes.append(a))
+    submission = _submit(store, app)
+    store.decide(submission.id, "rejected", "Other admin", "dup")   # decided elsewhere meanwhile
+    from langgraph.types import Command
+    app.invoke(Command(resume={"action": "approve", "fields": FIELDS, "admin": "A", "reason": ""}),
+               sw._thread_config(submission.id))
+    assert writes == [] and store.get(submission.id).status == "rejected"
