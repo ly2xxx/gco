@@ -18,6 +18,7 @@ import importlib
 import logging
 import os
 import league_scorecard
+import scorecard_workflow
 
 # A redeploy replaces league_scorecard.py, but a running app keeps the module it imported
 # before (sys.modules), so names added since then fail to import until the app reboots.
@@ -392,6 +393,34 @@ if not p_df.empty:
     st.plotly_chart(fig_donut, width='stretch')
 
 # ── Admin: Record Results ─────────────────────────────────────────────────────
+# ── Players submit their own scorecard (docs/scorecard-approval.md) ─────────
+# Rendered only when GCO_CHECKPOINT_DB_URL and LEAGUE_UPLOAD_CODE are both set; otherwise nothing here
+# runs and no database is contacted.
+UPLOAD_CODE_OK_KEY = "_gco_upload_code_ok"
+
+
+@st.cache_resource(ttl=300)
+def _open_workflow_cached():
+    """One workflow per app process; an unreachable database is tried again after 5 minutes."""
+    return scorecard_workflow.open_workflow()
+
+
+if scorecard_workflow.workflow_enabled():
+    workflow = _open_workflow_cached()
+    if workflow is not None:
+        if workflow.unavailable_reason:
+            st.info(f"📤 记分卡提交暂不可用 Scorecard submission is unavailable right now: {workflow.unavailable_reason}")
+        else:
+            section(st, "📤", "提交记分卡 Submit your scorecard")
+            if not st.session_state.get(UPLOAD_CODE_OK_KEY, False):
+                code = st.text_input("联赛代码 League code", type="password", key="_gco_upload_code")
+                if code:
+                    if scorecard_workflow.upload_code_matches(code):
+                        st.session_state[UPLOAD_CODE_OK_KEY] = True
+                        st.rerun()
+                    else:
+                        st.error("❌ 联赛代码不正确 The league code is incorrect.")
+
 if is_admin_user():
     section(st, "⚙️", "管理 Admin: Record Results")
     sync_status(st)
