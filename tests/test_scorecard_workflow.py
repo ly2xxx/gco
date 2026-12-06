@@ -348,3 +348,85 @@ def test_upload_name_matches_saved_card_lookup(tmp_path):
     (tmp_path / name).write_bytes(b"x")
     found = league_scorecard.find_saved_scorecard(TOURNAMENT, "Game 5", "Neo", directory=str(tmp_path))
     assert found is not None and found.filename == name
+
+
+# ---------------------------------------------------------------- open_workflow (fakes; real Postgres in the _postgres module)
+
+ENABLED = {"GCO_CHECKPOINT_DB_URL": "postgresql://db", "LEAGUE_UPLOAD_CODE": "-".join(("c", "d"))}
+
+
+@pytest.mark.parametrize("values", [{}, {"LEAGUE_UPLOAD_CODE": "c"}, {"GCO_CHECKPOINT_DB_URL": "postgresql://db"}])
+def test_open_workflow_returns_none_and_makes_no_connection_when_disabled(monkeypatch, values):
+    _settings(monkeypatch, values)
+
+    def no_pool(*args, **kwargs):
+        raise AssertionError("must not connect")
+    monkeypatch.setattr(sw, "ConnectionPool", no_pool)
+    assert sw.open_workflow() is None
+
+
+def test_open_workflow_builds_postgres_workflow_when_enabled(monkeypatch):
+    _settings(monkeypatch, ENABLED)
+    calls = []
+
+    class Pool:
+        def __init__(self, url, **kwargs):
+            calls.append(("pool", url, kwargs["min_size"], kwargs["max_size"], kwargs["kwargs"]["prepare_threshold"]))
+
+    class Saver:
+        def __init__(self, pool):
+            calls.append(("saver", type(pool).__name__))
+
+        def setup(self):
+            calls.append(("saver.setup",))
+
+    class Store:
+        def __init__(self, pool):
+            calls.append(("store", type(pool).__name__))
+
+        def setup(self):
+            calls.append(("store.setup",))
+
+    sentinel = object()
+    monkeypatch.setattr(sw, "ConnectionPool", Pool)
+    monkeypatch.setattr(sw, "PostgresSaver", Saver)
+    monkeypatch.setattr(sw, "PostgresSubmissionStore", Store)
+    monkeypatch.setattr(sw, "build_graph", lambda store, checkpointer: sentinel)
+    workflow = sw.open_workflow()
+    assert workflow.app is sentinel and isinstance(workflow.store, Store) and workflow.unavailable_reason == ""
+    assert calls[0] == ("pool", "postgresql://db", 1, 2, 0)
+    assert ("saver.setup",) in calls and ("store.setup",) in calls
+
+
+def test_open_workflow_returns_unavailable_reason_on_connection_failure(monkeypatch):
+    _settings(monkeypatch, ENABLED)
+
+    def down(*args, **kwargs):
+        raise RuntimeError("down")
+    monkeypatch.setattr(sw, "ConnectionPool", down)
+    workflow = sw.open_workflow()
+    assert workflow.app is None and workflow.store is None and "down" in workflow.unavailable_reason
+
+
+def test_open_workflow_closes_pool_when_setup_fails(monkeypatch):
+    _settings(monkeypatch, ENABLED)
+    closed = []
+
+    class Pool:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def close(self):
+            closed.append(True)
+
+    class Saver:
+        def __init__(self, pool):
+            pass
+
+        def setup(self):
+            raise RuntimeError("no permission")
+
+    monkeypatch.setattr(sw, "ConnectionPool", Pool)
+    monkeypatch.setattr(sw, "PostgresSaver", Saver)
+    workflow = sw.open_workflow()
+    assert "no permission" in workflow.unavailable_reason and closed == [True]

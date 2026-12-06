@@ -14,8 +14,11 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol, TypedDict
 
 import pandas as pd
+from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 import data
 import league_scorecard
@@ -150,6 +153,76 @@ def submit_scorecard(
     if app is not None:
         app.invoke({"submission_id": submission.id}, {"configurable": {"thread_id": submission.id}})
     return submission
+
+
+class PostgresSubmissionStore:
+    """Submissions and their card images in the table scorecard_submissions (the checkpoint database)."""
+
+    _COLUMNS = "id, player, tournament, game, mime_type, file_name, status, created_at, decided_by, decided_at, reason"
+
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool = pool
+
+    def setup(self) -> None:
+        with self._pool.connection() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS scorecard_submissions ("
+                "id TEXT PRIMARY KEY, player TEXT NOT NULL, tournament TEXT NOT NULL, game INTEGER NOT NULL, "
+                "mime_type TEXT NOT NULL, file_name TEXT NOT NULL, status TEXT NOT NULL, "
+                "created_at TIMESTAMPTZ NOT NULL, decided_by TEXT, decided_at TIMESTAMPTZ, "
+                "reason TEXT NOT NULL DEFAULT '', image_bytes BYTEA NOT NULL)"
+            )
+
+    @staticmethod
+    def _submission(row: Mapping[str, Any]) -> Submission:
+        return Submission(
+            id=row["id"], player=row["player"], tournament=row["tournament"], game=int(row["game"]),
+            mime_type=row["mime_type"], file_name=row["file_name"], status=row["status"],
+            created_at=row["created_at"], decided_by=row["decided_by"], decided_at=row["decided_at"],
+            reason=row["reason"] or "",
+        )
+
+    def add(self, submission: Submission, image_bytes: bytes) -> None:
+        with self._pool.connection() as conn:
+            conn.execute(
+                f"INSERT INTO scorecard_submissions ({self._COLUMNS}, image_bytes) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (submission.id, submission.player, submission.tournament, int(submission.game), submission.mime_type,
+                 submission.file_name, submission.status, submission.created_at, submission.decided_by,
+                 submission.decided_at, submission.reason, bytes(image_bytes)),
+            )
+
+    def get(self, id: str) -> Submission | None:
+        with self._pool.connection() as conn:
+            row = conn.execute(f"SELECT {self._COLUMNS} FROM scorecard_submissions WHERE id = %s", (id,)).fetchone()
+        return self._submission(row) if row else None
+
+    def image(self, id: str) -> bytes | None:
+        with self._pool.connection() as conn:
+            row = conn.execute("SELECT image_bytes FROM scorecard_submissions WHERE id = %s", (id,)).fetchone()
+        return bytes(row["image_bytes"]) if row else None
+
+    def list(self, status: str | None = None, player: str | None = None) -> list[Submission]:
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                f"SELECT {self._COLUMNS} FROM scorecard_submissions "
+                "WHERE (%(status)s::text IS NULL OR status = %(status)s) "
+                "AND (%(player)s::text IS NULL OR player = %(player)s) "
+                "ORDER BY created_at DESC, id DESC",
+                {"status": status, "player": player},
+            ).fetchall()
+        return [self._submission(row) for row in rows]
+
+    def decide(self, id: str, status: str, decided_by: str, reason: str) -> bool:
+        if status not in _DECIDED_STATUSES:
+            return False
+        with self._pool.connection() as conn:
+            cur = conn.execute(
+                "UPDATE scorecard_submissions SET status = %s, decided_by = %s, decided_at = NOW(), reason = %s "
+                "WHERE id = %s AND status = 'pending'",
+                (status, decided_by, reason, id),
+            )
+            return cur.rowcount == 1
 
 
 # ---------------------------------------------------------------- write-back: the same row as the League page's Save
@@ -409,3 +482,39 @@ def decide(
     app.invoke(Command(resume={"action": action, "fields": dict(fields or {}), "admin": admin, "reason": reason}),
                _thread_config(submission_id))
     return STATUS_APPROVED if action == "approve" else STATUS_REJECTED
+
+
+# ---------------------------------------------------------------- opening the workflow from the settings
+
+@dataclass(frozen=True)
+class Workflow:
+    app: Any | None
+    store: SubmissionStore | None
+    unavailable_reason: str = ""
+
+
+def _pool_kwargs() -> dict[str, Any]:
+    # prepare_threshold=0: no server-side prepared statements, which connection poolers can break.
+    return {"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}
+
+
+def open_workflow() -> Workflow | None:
+    """The Postgres-backed workflow, None when off, or a Workflow with only unavailable_reason when unreachable."""
+    if not workflow_enabled():
+        return None
+    pool = None
+    try:
+        pool = ConnectionPool(_setting("GCO_CHECKPOINT_DB_URL"), min_size=1, max_size=2, kwargs=_pool_kwargs(),
+                              open=True, timeout=10)
+        store = PostgresSubmissionStore(pool)
+        checkpointer = PostgresSaver(pool)
+        checkpointer.setup()
+        store.setup()
+        return Workflow(app=build_graph(store, checkpointer=checkpointer), store=store)
+    except Exception as exc:  # e.g. a paused Supabase project: report it, keep the rest of the app working
+        if pool is not None:
+            try:
+                pool.close()
+            except Exception:
+                pass
+        return Workflow(app=None, store=None, unavailable_reason=str(exc) or "Postgres unavailable")
