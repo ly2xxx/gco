@@ -110,6 +110,13 @@ Read from the code and spikes on 2026-12-06. Use these exactly.
   call only `scorecard_workflow.decide` and flash the outcome. README `## Scorecard submissions`. Tests
   `tests/test_scorecard_review_ui.py`, including Approve through the real graph and write-back.
 
+- Piece 4 (microservices-lab #160): `scripts/gco-dev-db.sh create|drop <namespace>` (database and role
+  `${namespace//-/_}` in `litellm-db`; create prints only the URL); NetworkPolicy `litellm-db` also admits gco dev
+  namespaces; `gco-dev.yaml` step `Create gco checkpoint database` (gateway route, URL masked into `$GITHUB_ENV`)
+  and the LiteLLM start step passes `GCO_CHECKPOINT_DB_URL` and `LEAGUE_UPLOAD_CODE` (secret
+  `GCO_LEAGUE_UPLOAD_CODE`); `gco-dev-up.sh` writes them to `secrets.toml`; `down` and the sweep drop the database
+  (a failure warns). Tests `tests/test_gco_dev_checkpoint_db.py`.
+
 ## Piece 1: The approval workflow
 
 `scorecard_workflow.py` submits, pauses and decides a scorecard, durable in Postgres; no screens yet.
