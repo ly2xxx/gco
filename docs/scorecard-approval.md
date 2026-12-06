@@ -80,6 +80,19 @@ Read from the code and spikes on 2026-12-06. Use these exactly.
 
 ## Done
 
+- Piece 1 (gco #150, follow-up #151): `scorecard_workflow.py` — `workflow_enabled()`, `upload_code_matches(code)`,
+  `MAX_IMAGE_BYTES`, `Submission` (game is an int), `InMemorySubmissionStore`, `PostgresSubmissionStore`,
+  `build_graph(store, *, checkpointer, read, write)`, `submit_scorecard(...)` (raises `ValueError` with a
+  readable message), `review(app, id)` → `{"submission_id", "read", "checks"}` or None (`read["players"][i]`
+  has `index`, `label`, `found_fields`, `hole_scores`, and normalised `fields`; `read["pars"]`; check types
+  `unreadable_card`, `no_players`, `hole_total_mismatch`, `existing_score`, `write_failed`),
+  `decide(app, store, id, *, action, fields, admin, reason)` → `approved`, `rejected`, `invalid`,
+  `not_waiting` or `failed` (a failed write stays pending; approving again retries), `open_workflow()` →
+  None (off) or `Workflow(app, store, unavailable_reason)` (takes ~10 s to report an unreachable database:
+  cache it in Streamlit with `st.cache_resource(ttl=300)` so a paused database is retried). Tests
+  `tests/test_scorecard_workflow.py` (helpers `_settings`, `league`, `no_scores`, `FakeRead`, `_readable`,
+  `FIELDS`) and `tests/test_scorecard_workflow_postgres.py`; CI job `postgres`.
+
 ## Piece 1: The approval workflow
 
 `scorecard_workflow.py` submits, pauses and decides a scorecard, durable in Postgres; no screens yet.
