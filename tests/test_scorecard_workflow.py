@@ -113,3 +113,133 @@ def test_in_memory_store_lists_newest_first_and_decides_only_pending():
     assert [s.id for s in store.list(status="pending")] == ["new"]
     with pytest.raises(ValueError):
         store.add(_submission("new", now), b"c")
+
+
+# ---------------------------------------------------------------- the graph: read, check, wait
+
+from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
+
+import pandas as pd  # noqa: E402
+
+
+class FakeRead:
+    def __init__(self, *results):
+        self.results, self.call_count, self.images = list(results), 0, []
+
+    def __call__(self, image, mime):
+        self.call_count += 1
+        self.images.append(image)
+        return self.results[min(self.call_count, len(self.results)) - 1]
+
+
+def _readable(gross=36, holes=None):
+    holes = {1: 4, 2: 5} if holes is None else holes
+    return league_scorecard.LeagueScorecardPlayersResult(
+        players=[league_scorecard.ScorecardPlayerEntry(index=0, label="Neo", found_fields={"gross": gross},
+                                                       hole_scores=holes)],
+        pars={1: 4, 2: 5})
+
+
+def _blur():
+    return league_scorecard.LeagueScorecardPlayersResult(players=[], unavailable_reason="blur")
+
+
+@pytest.fixture
+def no_scores(monkeypatch):
+    monkeypatch.setattr(data, "load_scores", lambda: pd.DataFrame())
+
+
+def _app(store, read):
+    return sw.build_graph(store, checkpointer=InMemorySaver(), read=read, write=lambda *args: None)
+
+
+def test_graph_pauses_at_request_approval_with_exact_payload(league, no_scores):
+    store = sw.InMemorySubmissionStore()
+    app = _app(store, FakeRead(_readable(gross=9)))
+    submission = _submit(store, app)
+    assert app.get_state(sw._thread_config(submission.id)).next == ("request_approval",)
+    payload = sw.review(app, submission.id)
+    assert set(payload) == {"submission_id", "read", "checks"}
+    assert payload["submission_id"] == submission.id and payload["checks"] == []
+    assert payload["read"]["players"][0]["fields"] == {"gross": 9}
+
+
+def test_unreadable_retries_once_then_pauses(league, no_scores):
+    store = sw.InMemorySubmissionStore()
+    read = FakeRead(_blur(), _readable(gross=9))
+    app = _app(store, read)
+    submission = _submit(store, app)
+    assert read.call_count == 2
+    assert app.get_state(sw._thread_config(submission.id)).next == ("request_approval",)
+    assert not any(c["type"] == "unreadable_card" for c in sw.review(app, submission.id)["checks"])
+
+
+def test_unreadable_twice_pauses_with_unreadable_check(league, no_scores):
+    store = sw.InMemorySubmissionStore()
+    read = FakeRead(_blur())
+    app = _app(store, read)
+    submission = _submit(store, app)
+    assert read.call_count == 2
+    checks = sw.review(app, submission.id)["checks"]
+    assert {"type": "unreadable_card", "message": "blur"} in checks
+    assert any(c["type"] == "no_players" for c in checks)
+
+
+def test_reader_exception_becomes_an_unreadable_check(league, no_scores):
+    def boom(image, mime):
+        raise TimeoutError("slow")
+    store = sw.InMemorySubmissionStore()
+    app = _app(store, boom)
+    submission = _submit(store, app)
+    assert any(c["type"] == "unreadable_card" and "slow" in c["message"] for c in sw.review(app, submission.id)["checks"])
+
+
+def test_checks_include_hole_mismatch_and_existing_score(league, monkeypatch):
+    monkeypatch.setattr(data, "load_scores", lambda: pd.DataFrame(
+        [{"Player": "Neo", "Tournament": TOURNAMENT, "Game": "Game 1", "Gross_Score": 80}]))
+    store = sw.InMemorySubmissionStore()
+    app = _app(store, FakeRead(_readable(gross=10, holes={1: 4, 2: 5})))
+    submission = _submit(store, app)
+    checks = sw.review(app, submission.id)["checks"]
+    assert {"type": "hole_total_mismatch", "player": "Neo", "holes": 9, "gross": 10} in checks
+    assert any(c["type"] == "existing_score" and c["player"] == "Neo" for c in checks)
+
+
+def test_placeholder_round_is_not_an_existing_score(league, monkeypatch):
+    monkeypatch.setattr(data, "load_scores", lambda: pd.DataFrame(
+        [{"Player": "Neo", "Tournament": TOURNAMENT, "Game": "Game 1", "Gross_Score": 0}]))
+    store = sw.InMemorySubmissionStore()
+    app = _app(store, FakeRead(_readable(gross=9)))
+    submission = _submit(store, app)
+    assert sw.review(app, submission.id)["checks"] == []
+
+
+def _walk(value):
+    yield value
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _walk(k)
+            yield from _walk(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _walk(v)
+
+
+def test_checkpoint_values_do_not_contain_image_bytes(league, no_scores):
+    store = sw.InMemorySubmissionStore()
+    image = b"unique-image-bytes"
+    read = FakeRead(_readable(gross=9))
+    app = _app(store, read)
+    submission = _submit(store, app, image_bytes=image)
+    assert read.images == [image]
+    values = app.get_state(sw._thread_config(submission.id)).values
+    assert not any(isinstance(v, (bytes, bytearray)) for v in _walk(values))
+    assert "unique-image-bytes" not in repr(values)
+
+
+def test_review_returns_none_when_not_waiting_or_unknown(league, no_scores):
+    store = sw.InMemorySubmissionStore()
+    app = _app(store, FakeRead(_readable()))
+    never_invoked = _submit(store, None)
+    assert sw.review(app, "unknown") is None
+    assert sw.review(app, never_invoked.id) is None
