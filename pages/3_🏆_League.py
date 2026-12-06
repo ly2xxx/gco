@@ -413,6 +413,97 @@ def _open_workflow_cached():
     return scorecard_workflow.open_workflow()
 
 
+# ── Admins review submitted scorecards (docs/scorecard-approval.md) ─────────
+REVIEW_EXPANDER_LABEL = "🗂️ 待审核计分卡 Pending scorecards ({count})"
+REVIEW_EMPTY_TEXT = "暂无待审核计分卡 No pending scorecards."
+REVIEW_LAST_ID_KEY = "_gco_review_last_id"
+
+
+def _review_submission_label(submission: Any) -> str:
+    return (f"{submission.player} · {submission.tournament} · Game {submission.game} · "
+            f"{submission.created_at.strftime('%Y-%m-%d %H:%M')}")
+
+
+def _review_check_text(check: Any) -> str:
+    """One warning line per check from scorecard_workflow's validate step."""
+    if not isinstance(check, dict):
+        return str(check)
+    kind = check.get("type", "")
+    if kind == "hole_total_mismatch":
+        return f"⚠️ {check.get('player', '')}: holes add up to {check.get('holes')}, gross read as {check.get('gross')}"
+    return f"⚠️ {check.get('message') or kind}"
+
+
+def _review_read_players(review: dict | None) -> list[dict]:
+    read = (review or {}).get("read") or {}
+    return [p for p in (read.get("players") or []) if isinstance(p, dict)]
+
+
+def _review_picked_player(submission: Any, review: dict | None) -> dict | None:
+    """The column on the card the admin picked: by default the one labelled with the submitter, else the first."""
+    players = _review_read_players(review)
+    if not players:
+        return None
+    labels = [str(p.get("label", "")) for p in players]
+    default = labels.index(submission.player) if submission.player in labels else 0
+    index = st.selectbox(
+        "卡上的球员 Player on the card", range(len(players)), index=default,
+        format_func=lambda i: labels[i] or f"#{i + 1}", key=f"_gco_review_card_player_{submission.id}",
+    )
+    return players[index]
+
+
+def _render_review_decided(submission: Any) -> None:
+    st.markdown(
+        f"**Status:** `{submission.status}` · **Decided by:** {submission.decided_by or '—'} · "
+        f"**Reason:** {submission.reason or '—'}"
+    )
+
+
+def _render_review_detail(workflow: Any, submission: Any) -> None:
+    review = scorecard_workflow.review(workflow.app, submission.id) or {
+        "submission_id": submission.id, "read": {"players": [], "pars": {}}, "checks": []}
+    image_bytes = workflow.store.image(submission.id)
+    image_column, check_column = st.columns([1, 2])
+    with image_column:
+        if image_bytes:
+            try:
+                st.image(image_bytes, caption=f"{submission.player} · Game {submission.game}")
+            except Exception as exc:  # a file Streamlit can't display must not break the review
+                scorecard_log.warning("League review: cannot show submitted scorecard %r: %r", submission.id, exc)
+    with check_column:
+        picked = _review_picked_player(submission, review)
+        if picked is not None:
+            render_scorecard_check(
+                st, str(picked.get("label", "")), {"Par": (review.get("read") or {}).get("pars") or {}},
+                {"Score": picked.get("hole_scores") or {}}, {"Score": (picked.get("fields") or {}).get("gross")},
+            )
+    for check in review.get("checks") or []:
+        st.warning(_review_check_text(check))
+
+
+def _render_pending_scorecards(workflow: Any) -> None:
+    pending = workflow.store.list(status="pending")
+    with st.expander(REVIEW_EXPANDER_LABEL.format(count=len(pending)), expanded=bool(pending)):
+        last_id = st.session_state.get(REVIEW_LAST_ID_KEY)
+        last = workflow.store.get(last_id) if last_id else None
+        if last is not None and last.status != "pending":
+            _render_review_decided(last)
+        if not pending:
+            if last is None or last.status == "pending":
+                st.caption(REVIEW_EMPTY_TEXT)
+            return
+        labels = {_review_submission_label(s): s.id for s in pending}
+        selected_label = st.selectbox("待审核 Pending submission", list(labels), key="_gco_review_submission")
+        submission = workflow.store.get(labels[selected_label])
+        if submission is None:
+            return
+        if submission.status != "pending":
+            _render_review_decided(submission)
+            return
+        _render_review_detail(workflow, submission)
+
+
 if scorecard_workflow.workflow_enabled():
     workflow = _open_workflow_cached()
     if workflow is not None:
@@ -475,6 +566,12 @@ if scorecard_workflow.workflow_enabled():
 if is_admin_user():
     section(st, "⚙️", "管理 Admin: Record Results")
     sync_status(st)
+
+    # Submitted scorecards waiting for an admin; the line above already reports an unreachable database.
+    if scorecard_workflow.workflow_enabled():
+        review_workflow = _open_workflow_cached()
+        if review_workflow is not None and not review_workflow.unavailable_reason:
+            _render_pending_scorecards(review_workflow)
 
     with st.expander("📝 录入或修改成绩 Record / Edit Scores", expanded=False):
         t_names = list(LEAGUE_TOURNAMENTS.keys())
