@@ -277,8 +277,15 @@ def _upload_name(submission: Submission) -> str:
 
 
 def write_approved_score(submission: Submission, fields: Mapping[str, Any], image_bytes: bytes, admin: str) -> None:
-    """Write the approved round like Save: replace the row, save (CSV + GitHub push), upload the card."""
-    updated = upsert_score(_scores_frame(), score_row(submission, fields, admin))
+    """Write the approved round like Save: replace the row, save (CSV + GitHub push), upload the card.
+
+    The scores are loaded without a fallback: if they cannot be read, this raises and nothing is saved,
+    rather than saving the approved row over an empty table.
+    """
+    scores = data.load_scores()
+    if not isinstance(scores, pd.DataFrame):
+        scores = pd.DataFrame(scores)
+    updated = upsert_score(scores, score_row(submission, fields, admin))
     data.save_scores(updated)
     data.github_upload_image(image_bytes, _upload_name(submission))
 
@@ -398,8 +405,8 @@ def _write_back_node(store: SubmissionStore, write: Callable[[Submission, Mappin
     def write_back(state: GraphState) -> GraphState:
         decision = state.get("decision") or {}
         submission = store.get(state["submission_id"])
-        if submission is None:
-            return {}
+        if submission is None or submission.status != STATUS_PENDING:
+            return {}  # gone, or another admin already decided it: write nothing
         write(submission, decision.get("fields") or {}, store.image(submission.id) or b"", decision.get("admin", ""))
         store.decide(submission.id, STATUS_APPROVED, decision.get("admin", ""), "")
         return {}
@@ -457,6 +464,12 @@ def review(app: Any, submission_id: str) -> dict[str, Any] | None:
         state = app.get_state(_thread_config(submission_id))
     except Exception:
         return None
+    if tuple(state.next or ()) == ("write_back",):
+        # An approval whose write failed: still the admin's to approve (retry) or reject.
+        values = state.values or {}
+        return {"submission_id": submission_id, "read": values.get("read", {}),
+                "checks": list(values.get("checks", [])) + [
+                    {"type": "write_failed", "message": "The last approval could not be saved; approve again to retry"}]}
     if tuple(state.next or ()) != ("request_approval",) or not state.tasks or not state.tasks[0].interrupts:
         return None
     value = state.tasks[0].interrupts[0].value
@@ -479,9 +492,19 @@ def decide(
         return "not_waiting"
     if action not in ("approve", "reject") or (action == "approve" and not _valid_approval_fields(fields)):
         return "invalid"
-    app.invoke(Command(resume={"action": action, "fields": dict(fields or {}), "admin": admin, "reason": reason}),
-               _thread_config(submission_id))
-    return STATUS_APPROVED if action == "approve" else STATUS_REJECTED
+    decision = {"action": action, "fields": dict(fields or {}), "admin": admin, "reason": reason}
+    config = _thread_config(submission_id)
+    try:
+        if tuple(app.get_state(config).next or ()) == ("write_back",):
+            # Retrying after a failed write: replace the decision and route again from request_approval.
+            app.update_state(config, {"decision": decision}, as_node="request_approval")
+            app.invoke(None, config)
+        else:
+            app.invoke(Command(resume=decision), config)
+    except Exception:
+        return "failed"  # the submission stays pending; the admin can try again
+    current = store.get(submission_id)
+    return current.status if current is not None and current.status != STATUS_PENDING else "failed"
 
 
 # ---------------------------------------------------------------- opening the workflow from the settings
