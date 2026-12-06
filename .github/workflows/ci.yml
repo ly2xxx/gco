@@ -129,4 +129,4 @@ jobs:
         run: uv sync --all-extras --dev
 
       - name: Run Postgres tests
-        run: uv run pytest tests/test_scorecard_workflow_postgres.py -v
+        run: uv run python -m pytest tests/test_scorecard_workflow_postgres.py -v
