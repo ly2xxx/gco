@@ -104,6 +104,12 @@ Read from the code and spikes on 2026-12-06. Use these exactly.
   (patches `scorecard_workflow` functions, clears `st.cache_resource`), `FakeStore`, `_available(store)`;
   patch only `data.PLAYERS` (the page's leaderboard needs `LEAGUE_TOURNAMENTS`'s `period`).
 
+- Piece 3 (gco #164, follow-up #165): admin expander `🗂️ 待审核计分卡 Pending scorecards (N)` before `Record / Edit
+  Scores` (picker keyed by submission id; `Player on the card` picker, none picked when no label matches); a form
+  prefilled from the picked column, then the saved round, then Save's defaults; `✅ 通过 Approve` / `❌ 拒绝 Reject`
+  call only `scorecard_workflow.decide` and flash the outcome. README `## Scorecard submissions`. Tests
+  `tests/test_scorecard_review_ui.py`, including Approve through the real graph and write-back.
+
 ## Piece 1: The approval workflow
 
 `scorecard_workflow.py` submits, pauses and decides a scorecard, durable in Postgres; no screens yet.
