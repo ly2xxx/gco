@@ -357,3 +357,13 @@ def test_already_decided_submission_shows_status_and_no_controls(review_page):
     assert any("approved" in m.value and "Bob" in m.value for m in at.markdown)
     assert not any("No pending scorecards" in c.value for c in at.caption)
     assert not any("Approve" in label or "Reject" in label for label in _buttons(at))
+
+
+# ---------------------------------------------------------------- the README
+
+def test_readme_documents_scorecard_submissions():
+    readme = (PAGE_PATH.parent.parent / "README.md").read_text(encoding="utf-8")
+    section = readme.split("## Scorecard submissions", 1)[1].split("\n## ", 1)[0]
+    for part in ("GCO_CHECKPOINT_DB_URL", "LEAGUE_UPLOAD_CODE", "session pooler", "Players", "Admins", "paused",
+                 "only disables this feature", "Approve", "Reject"):
+        assert part in section, part
