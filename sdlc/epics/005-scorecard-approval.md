@@ -4,7 +4,7 @@ Design: [`docs/scorecard-approval.md`](../../docs/scorecard-approval.md) · Base
 
 | Piece | Repository | Feature | Issue | Pull request | Status |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| 1: The approval workflow | gco | | | | planned |
+| 1: The approval workflow | gco | 026-scorecard-approval-piece-1-approval-work | #145 | #150 (+ #151) | merged |
 | 2: Players submit a scorecard | gco | | | | planned |
 | 3: Admins review and approve | gco | | | | planned |
 | 4: gco dev instances get a checkpoint database | microservices-lab | | | | planned |
@@ -26,6 +26,11 @@ The same status file is kept in both repositories.
 
 ## Next
 
-Start piece 1 in gco.
+Start piece 2 in gco.
 
 ## Deviations and follow-ups
+- Piece 1: `_configured_value` takes a sequence (`(name,)`); the CI job runs `uv run python -m pytest`
+  (`uv run pytest` lacks the repo root on `sys.path`); `validate` keeps normalised `fields` per player. Review
+  follow-up #151: the write-back loads scores without a fallback (a read error would have saved over an empty
+  table), a failed write stays pending and can be retried, and an already-decided submission is not written.
+  Not testable here: Supabase's session pooler, a paused project.
