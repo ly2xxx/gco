@@ -530,6 +530,36 @@ def _render_review_form(submission: Any, picked: dict | None) -> tuple[dict[str,
     return form_values, approve, reject, reason
 
 
+REVIEW_OUTCOMES: dict[str, tuple[str, str]] = {
+    "approved": ("success", "✅ 已通过，成绩已保存 Approved — the score is saved."),
+    "rejected": ("success", "❌ 已拒绝 Rejected — the player will see your reason."),
+    "invalid": ("warning", "⚠️ 字段无效 The fields are invalid (eagles…double bogeys may not total more than 18)."),
+    "failed": ("error", "⚠️ 保存失败，仍待审核 The approval could not be saved; it is still pending — approve again to retry."),
+    "not_waiting": ("info", "ℹ️ 该计分卡已被处理 This scorecard was already decided."),
+}
+
+
+def _handle_review_decision(workflow: Any, submission: Any, form_values: dict[str, Any], approve: bool,
+                            reject: bool, reason: str) -> None:
+    """Approve or Reject through scorecard_workflow.decide only; the outcome is flashed after a rerun."""
+    if not approve and not reject:
+        return
+    if reject and not reason.strip():
+        st.error("❌ 请填写拒绝原因 Give a reason to reject.")
+        return
+    outcome = scorecard_workflow.decide(
+        workflow.app, workflow.store, submission.id,
+        action="approve" if approve else "reject",
+        fields=form_values if approve else {},
+        admin=get_admin_name(),
+        reason="" if approve else reason.strip(),
+    )
+    st.session_state[REVIEW_LAST_ID_KEY] = submission.id
+    kind, message = REVIEW_OUTCOMES.get(outcome, ("info", str(outcome)))
+    flash(st, f"{message} ({_review_submission_label(submission)})", kind=kind)
+    st.rerun()
+
+
 def _render_review_decided(submission: Any) -> None:
     st.markdown(
         f"**Status:** `{submission.status}` · **Decided by:** {submission.decided_by or '—'} · "
@@ -557,7 +587,8 @@ def _render_review_detail(workflow: Any, submission: Any) -> None:
             )
     for check in review.get("checks") or []:
         st.warning(_review_check_text(check))
-    _render_review_form(submission, picked)
+    form_values, approve, reject, reason = _render_review_form(submission, picked)
+    _handle_review_decision(workflow, submission, form_values, approve, reject, reason)
 
 
 def _render_pending_scorecards(workflow: Any) -> None:

@@ -230,3 +230,130 @@ def test_no_image_still_renders_form_with_warnings(review_page):
     assert len([w for w in at.warning if "No players were read" in w.value]) == 1
     assert _form(at, "gross") == 36
     assert any("Approve" in b.label for b in at.button) and any("Reject" in b.label for b in at.button)
+
+
+# ---------------------------------------------------------------- approve and reject
+
+def _decide_recorder(monkeypatch, store, outcomes):
+    """Patch scorecard_workflow.decide: record each call, apply the next outcome to the store, return it."""
+    calls = []
+
+    def fake(app, store_, submission_id, *, action, fields, admin, reason=""):
+        calls.append({"id": submission_id, "action": action, "fields": fields, "admin": admin, "reason": reason})
+        outcome, changes = outcomes[min(len(calls), len(outcomes)) - 1]
+        if changes:
+            store.set(submission_id, **changes)
+        return outcome
+    monkeypatch.setattr(scorecard_workflow, "decide", fake)
+    return calls
+
+
+def _click(at, label):
+    """Click a form button; values set on the form's widgets beforehand go with this submit (one run)."""
+    next(b for b in at.button if label in b.label).click().run()
+
+
+def _buttons(at):
+    return [b.label for b in at.button]
+
+
+def test_approve_calls_decide_with_form_values_and_flashes_outcome(review_page, monkeypatch):
+    import auth
+    monkeypatch.setattr(auth, "get_admin_name", lambda: "Alice")
+    store = FakeStore([_submission()])
+    calls = _decide_recorder(monkeypatch, store, [("approved", {"status": "approved", "decided_by": "Alice"})])
+    at = review_page(workflow=_workflow(store), review=_review())
+    at.number_input(key="_gco_review_gross_s1_0").set_value(41)
+    _click(at, "Approve")
+    assert not at.exception
+    assert len(calls) == 1 and calls[0]["action"] == "approve" and calls[0]["fields"]["gross"] == 41
+    assert set(calls[0]["fields"]) == {"date", "venue", "net", "gross", "stableford", "eagles", "birdies", "pars",
+                                       "bogeys", "double_bogeys_or_worse"}
+    assert calls[0]["admin"] == "Alice" and calls[0]["reason"] == ""
+    assert any("Approved" in s.value for s in at.success)
+    assert "🗂️ 待审核计分卡 Pending scorecards (0)" in _expander_labels(at)
+
+
+def test_approve_does_not_call_page_score_writes_or_upload(review_page, monkeypatch):
+    import data
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("the page must leave writing to scorecard_workflow.decide")
+    store = FakeStore([_submission()])
+    _decide_recorder(monkeypatch, store, [("approved", {"status": "approved"})])
+    at = review_page(workflow=_workflow(store), review=_review())
+    for name in ("save_scores", "github_upload_image"):
+        monkeypatch.setattr(data, name, forbidden)
+    for name in ("score_row", "upsert_score", "write_approved_score"):
+        monkeypatch.setattr(scorecard_workflow, name, forbidden)
+    _click(at, "Approve")
+    assert not at.exception and any("Approved" in s.value for s in at.success)
+
+
+def test_failed_approval_keeps_pending_and_second_approve_retries(review_page, monkeypatch):
+    store = FakeStore([_submission()])
+    calls = _decide_recorder(monkeypatch, store, [("failed", None), ("approved", {"status": "approved"})])
+    at = review_page(workflow=_workflow(store), review=_review())
+    _click(at, "Approve")
+    assert not at.exception and any("could not be saved" in e.value for e in at.error)
+    assert store.get("s1").status == "pending" and any("Approve" in label for label in _buttons(at))
+    _click(at, "Approve")
+    assert [c["id"] for c in calls] == ["s1", "s1"] and store.get("s1").status == "approved"
+    assert any("Approved" in s.value for s in at.success)
+
+
+def test_invalid_outcome_flashes_warning_and_keeps_pending(review_page, monkeypatch):
+    store = FakeStore([_submission()])
+    _decide_recorder(monkeypatch, store, [("invalid", None)])
+    at = review_page(workflow=_workflow(store), review=_review())
+    _click(at, "Approve")
+    assert not at.exception
+    assert any("invalid" in w.value for w in at.warning)
+    assert store.get("s1").status == "pending" and any("Approve" in label for label in _buttons(at))
+
+
+def test_reject_requires_non_blank_reason_without_calling_decide(review_page, monkeypatch):
+    store = FakeStore([_submission()])
+    calls = _decide_recorder(monkeypatch, store, [("rejected", {"status": "rejected"})])
+    at = review_page(workflow=_workflow(store), review=_review())
+    at.text_input(key="_gco_review_reason_s1").input("   ")
+    _click(at, "Reject")
+    assert calls == [] and store.get("s1").status == "pending"
+    assert any("reason to reject" in e.value for e in at.error)
+
+
+def test_reject_calls_decide_with_trimmed_reason_and_empty_fields(review_page, monkeypatch):
+    import auth
+    monkeypatch.setattr(auth, "get_admin_name", lambda: "Alice")
+    store = FakeStore([_submission()])
+    calls = _decide_recorder(monkeypatch, store, [("rejected", {"status": "rejected", "decided_by": "Alice",
+                                                                "reason": "bad card"})])
+    at = review_page(workflow=_workflow(store), review=_review())
+    at.text_input(key="_gco_review_reason_s1").input("  bad card  ")
+    _click(at, "Reject")
+    assert not at.exception
+    assert calls == [{"id": "s1", "action": "reject", "fields": {}, "admin": "Alice", "reason": "bad card"}]
+    assert any("Rejected" in s.value for s in at.success)
+    assert "🗂️ 待审核计分卡 Pending scorecards (0)" in _expander_labels(at)
+    assert any("bad card" in m.value and "rejected" in m.value for m in at.markdown)
+
+
+def test_not_waiting_shows_existing_decision_and_no_controls(review_page, monkeypatch):
+    store = FakeStore([_submission()])
+    _decide_recorder(monkeypatch, store, [("not_waiting", {"status": "approved", "decided_by": "Bob",
+                                                           "reason": "already done"})])
+    at = review_page(workflow=_workflow(store), review=_review())
+    _click(at, "Approve")
+    assert not at.exception and not at.error
+    assert any("already decided" in i.value for i in at.info)
+    assert any("approved" in m.value and "Bob" in m.value and "already done" in m.value for m in at.markdown)
+    assert not any("Approve" in label or "Reject" in label for label in _buttons(at))
+
+
+def test_already_decided_submission_shows_status_and_no_controls(review_page):
+    store = FakeStore([_submission(status="approved", decided_by="Bob", reason="already done")])
+    at = review_page(workflow=_workflow(store), review=_review(), session={"_gco_review_last_id": "s1"})
+    assert not at.exception
+    assert any("approved" in m.value and "Bob" in m.value for m in at.markdown)
+    assert not any("No pending scorecards" in c.value for c in at.caption)
+    assert not any("Approve" in label or "Reject" in label for label in _buttons(at))
