@@ -95,3 +95,38 @@ jobs:
       - name: Remove container
         if: always()
         run: docker rm -f gco-ci || true
+
+  postgres:
+    name: Postgres integration (scorecard approval)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gco_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gco_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      GCO_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/gco_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Set up Python
+        run: uv python install 3.11
+
+      - name: Install dependencies
+        run: uv sync --all-extras --dev
+
+      - name: Run Postgres tests
+        run: uv run pytest tests/test_scorecard_workflow_postgres.py -v
