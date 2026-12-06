@@ -8,3 +8,7 @@ pydantic>=2
 pytest>=7.4.0
 pytest-cov>=4.1.0
 behave>=1.2.6
+langgraph==1.2.25
+langgraph-checkpoint-postgres==3.2.1
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3
