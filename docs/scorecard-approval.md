@@ -93,6 +93,17 @@ Read from the code and spikes on 2026-12-06. Use these exactly.
   `tests/test_scorecard_workflow.py` (helpers `_settings`, `league`, `no_scores`, `FakeRead`, `_readable`,
   `FIELDS`) and `tests/test_scorecard_workflow_postgres.py`; CI job `postgres`.
 
+- Piece 2 (gco #156, follow-up #157): League page section `📤 提交记分卡 Submit your scorecard` just before
+  `if is_admin_user():`. `_open_workflow_cached()` (`st.cache_resource(ttl=300)`) wraps `open_workflow()`;
+  the code gate sets `st.session_state["_gco_upload_code_ok"]`; widget keys `_gco_upload_code`,
+  `_gco_submit_player`, `_gco_submit_tournament`, `_gco_submit_game` (ints shown as `Game N`),
+  `_gco_submit_card`, `_gco_submit_scorecard`; labels are bilingual and distinct from the admin form's
+  (existing tests find admin widgets by label). The page imports and, after a redeploy, reloads
+  `scorecard_workflow` below the `league_scorecard` reload block (`scorecard_workflow.LOADED_FROM_MTIME`).
+  Tests `tests/test_scorecard_submit_ui.py`: fixture `league_page(enabled, workflow, code_ok, session)`
+  (patches `scorecard_workflow` functions, clears `st.cache_resource`), `FakeStore`, `_available(store)`;
+  patch only `data.PLAYERS` (the page's leaderboard needs `LEAGUE_TOURNAMENTS`'s `period`).
+
 ## Piece 1: The approval workflow
 
 `scorecard_workflow.py` submits, pauses and decides a scorecard, durable in Postgres; no screens yet.
