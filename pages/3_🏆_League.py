@@ -25,6 +25,9 @@ import league_scorecard
 if getattr(league_scorecard, "LOADED_FROM_MTIME", None) != os.path.getmtime(league_scorecard.__file__):
     importlib.reload(league_scorecard)
 
+# After the reload: scorecard_workflow reads names from league_scorecard when it is imported.
+import scorecard_workflow  # noqa: E402
+
 from league_scorecard import (  # noqa: E402
     LOGGER_NAME,
     LEAGUE_SCORECARD_FIELD_KEYS,
@@ -392,6 +395,77 @@ if not p_df.empty:
     st.plotly_chart(fig_donut, width='stretch')
 
 # ── Admin: Record Results ─────────────────────────────────────────────────────
+# ── Players submit their own scorecard (docs/scorecard-approval.md) ─────────
+# Rendered only when GCO_CHECKPOINT_DB_URL and LEAGUE_UPLOAD_CODE are both set; otherwise nothing here
+# runs and no database is contacted.
+UPLOAD_CODE_OK_KEY = "_gco_upload_code_ok"
+
+
+@st.cache_resource(ttl=300)
+def _open_workflow_cached():
+    """One workflow per app process; an unreachable database is tried again after 5 minutes."""
+    return scorecard_workflow.open_workflow()
+
+
+if scorecard_workflow.workflow_enabled():
+    workflow = _open_workflow_cached()
+    if workflow is not None:
+        if workflow.unavailable_reason:
+            st.info(f"📤 记分卡提交暂不可用 Scorecard submission is unavailable right now: {workflow.unavailable_reason}")
+        else:
+            section(st, "📤", "提交记分卡 Submit your scorecard")
+            if not st.session_state.get(UPLOAD_CODE_OK_KEY, False):
+                code = st.text_input("联赛代码 League code", type="password", key="_gco_upload_code")
+                if code:
+                    if scorecard_workflow.upload_code_matches(code):
+                        st.session_state[UPLOAD_CODE_OK_KEY] = True
+                        st.rerun()
+                    else:
+                        st.error("❌ 联赛代码不正确 The league code is incorrect.")
+            if st.session_state.get(UPLOAD_CODE_OK_KEY, False):
+                submit_tournaments = list(LEAGUE_TOURNAMENTS.keys())
+                sc1, sc2, sc3 = st.columns(3)
+                submit_player = sc1.selectbox("提交人 Your name", PLAYERS, key="_gco_submit_player")
+                submit_tournament = sc2.selectbox("提交赛事 Tournament", submit_tournaments, key="_gco_submit_tournament")
+                submit_game = sc3.selectbox(
+                    "提交轮次 Game", list(range(1, int(LEAGUE_TOURNAMENTS[submit_tournament]["games"]) + 1)),
+                    format_func=lambda n: f"Game {n}", key="_gco_submit_game",
+                )
+                submit_card = st.file_uploader("记分卡照片 Scorecard photo", type=None, key="_gco_submit_card")
+                if st.button("📤 提交 Submit", key="_gco_submit_scorecard"):
+                    if submit_card is None:
+                        st.error("❌ 请先选择记分卡照片 Choose the scorecard photo first.")
+                    else:
+                        try:
+                            with st.spinner("正在识别记分卡… Reading the scorecard…"):
+                                scorecard_workflow.submit_scorecard(
+                                    workflow.app,
+                                    workflow.store,
+                                    player=submit_player,
+                                    tournament=submit_tournament,
+                                    game=submit_game,
+                                    image_bytes=submit_card.getvalue(),
+                                    mime_type=submit_card.type,
+                                    file_name=submit_card.name,
+                                )
+                        except ValueError as exc:
+                            st.error(f"❌ {exc}")
+                        else:
+                            flash(st, "已提交，等待管理员审核 Submitted — waiting for admin approval")
+                            st.rerun()
+
+                st.subheader("我的提交 My submissions")
+                my_submissions = workflow.store.list(player=submit_player)
+                if not my_submissions:
+                    st.caption("暂无提交 No submissions yet.")
+                for item in my_submissions:
+                    decided = f" · Decided by: {item.decided_by}" if item.decided_by else ""
+                    reason = f" · Reason: {item.reason}" if item.reason else ""
+                    st.markdown(
+                        f"- `{item.status}` · {item.tournament} · Game {item.game} · "
+                        f"{item.created_at.strftime('%Y-%m-%d %H:%M')}{decided}{reason}"
+                    )
+
 if is_admin_user():
     section(st, "⚙️", "管理 Admin: Record Results")
     sync_status(st)
