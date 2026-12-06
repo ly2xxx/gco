@@ -197,6 +197,39 @@ gco/
 
 The application automatically fetches data from the Google Sheets document and provides fallback sample data for development/testing purposes.
 
+## Scorecard submissions
+
+Players can hand in their own scorecard photo for an admin to approve. A LangGraph workflow reads the card
+with the same scorecard reader as the admin form, checks the read, and waits (`interrupt()`) until an admin
+decides. Its paused state and the submitted photos are kept in Postgres, so a submission survives app
+restarts and redeploys.
+
+**Turn it on** with two settings, in Streamlit secrets or the environment. The feature is off unless
+**both** are non-empty, and then nothing new appears and no database is contacted:
+
+| Setting | Value |
+| :-- | :-- |
+| `GCO_CHECKPOINT_DB_URL` | A Postgres URL. On Streamlit Community Cloud use a free Supabase project's **session pooler** connection string (Project → Connect → Session pooler, `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`). The direct connection is IPv6-only, and the transaction pooler (port 6543) breaks the prepared statements LangGraph uses. On EKS, `gco dev` sets it to the instance's own database. |
+| `LEAGUE_UPLOAD_CODE` | A code you share with the league; players type it once per session. |
+
+The tables (`scorecard_submissions` and LangGraph's checkpoint tables) are created on first use.
+
+**Players** open the League page, enter the league code under `📤 提交记分卡 Submit your scorecard`, choose
+their name, tournament and game, attach the card photo and press Submit. The card is read while they wait.
+`My submissions` shows each card's status, who decided it and the reason for a rejection.
+
+**Admins** open the League page with their admin link. Above `Record / Edit Scores`, `🗂️ 待审核计分卡 Pending
+scorecards (N)` lists the waiting cards: pick one to see the photo beside the hole-by-hole read of the player
+picked on the card, and the warnings (unreadable card, hole total differing from the gross, a round that
+already has a score). Correct the prefilled fields, then **Approve**, which writes the same score row as Save
+and uploads the card under `scorecard_images/`, or **Reject** with a reason the player will see. If saving
+fails, the card stays pending and approving again retries.
+
+**If the database is paused or unreachable** (a free Supabase project pauses after about a week without
+activity), the League page shows one info line with the reason. This only disables this feature: the admin
+score form keeps working, and the app retries the database every five minutes. Restore the project in the
+Supabase dashboard to bring it back.
+
 ## 🔧 Configuration
 
 ### Streamlit Configuration
