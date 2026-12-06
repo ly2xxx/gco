@@ -25,8 +25,14 @@ import league_scorecard
 if getattr(league_scorecard, "LOADED_FROM_MTIME", None) != os.path.getmtime(league_scorecard.__file__):
     importlib.reload(league_scorecard)
 
-# After the reload: scorecard_workflow reads names from league_scorecard when it is imported.
+# After the reload: scorecard_workflow reads names from league_scorecard when it is imported. It is
+# reloaded the same way after a redeploy (and whenever league_scorecard was, as it holds its functions).
 import scorecard_workflow  # noqa: E402
+
+if getattr(scorecard_workflow, "LOADED_FROM_MTIME", None) != os.path.getmtime(scorecard_workflow.__file__) or (
+    getattr(scorecard_workflow, "league_scorecard", league_scorecard) is not league_scorecard
+):
+    importlib.reload(scorecard_workflow)
 
 from league_scorecard import (  # noqa: E402
     LOGGER_NAME,
