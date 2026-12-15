@@ -21,6 +21,11 @@ from data import (
 )
 import data
 
+UPLOAD_PREVIEW_MESSAGE = (
+    "已保存为预览备份；仅可通过 Restore 恢复。\n"
+    "Saved for preview only; it restores only through Restore."
+)
+
 st.set_page_config(page_title="GCO | Data API", page_icon="💾", layout="wide")
 inject_theme(st)
 
@@ -59,17 +64,10 @@ with c2:
             if "export_date" not in uploaded_state:
                 st.error("Invalid JSON format. Missing version/export_date metadata.")
             else:
-                # Derive destination filename from the uploaded file's original name
-                # (preserves timestamp if it was exported from this app), otherwise
-                # fall back to the export_date embedded in the JSON.
-                import re as _re
-                orig_name = uploaded_file.name
-                if _re.match(r"gco_backup_\d{8}_\d{6}\.json", orig_name):
-                    dest_name = orig_name
-                else:
-                    # Build a name from export_date: "2026-04-03T21:41:42.123456" → "20260403_214142"
-                    ts_str = uploaded_state["export_date"].replace("-", "").replace(":", "").replace("T", "_")[:15]
-                    dest_name = f"gco_backup_{ts_str}.json"
+                # Saved as gco_upload_<timestamp>.json (timestamp from the uploaded name, else
+                # export_date): the Restore picker lists it, but startup never loads it.
+                uploaded_name = getattr(uploaded_file, "name", "") or ""
+                dest_name = data.upload_backup_name(uploaded_name, uploaded_state["export_date"])
 
                 dest_path = BACKUP_DIR / dest_name
 
@@ -84,10 +82,7 @@ with c2:
                     )
                     st.session_state["_last_uploaded_backup"] = dest_name
 
-                st.success(
-                    f"✅ Saved as **{dest_name}** (from {uploaded_state['export_date']}). "
-                    "Use **♻️ Restore from Backup** below to apply it."
-                )
+                st.success(UPLOAD_PREVIEW_MESSAGE)
         except json.JSONDecodeError:
             st.error("Could not parse JSON file. Please ensure it is correctly formatted.")
         except Exception as e:
@@ -154,7 +149,10 @@ if not backups:
     st.info("No backup files found in the backup/ folder.")
 else:
     # Build dropdown options – keyed so Streamlit always re-renders on change
-    backup_options = [f"{b['filename']} ({b['date']})" for b in backups]
+    backup_options = [
+        f"{b['filename']} ({b['date']})" + (" · upload" if b.get("kind") == "upload" else "")
+        for b in backups
+    ]
     selected = st.selectbox(
         "Select a backup to restore:",
         backup_options,
