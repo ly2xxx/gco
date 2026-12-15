@@ -8,6 +8,7 @@ import numpy as np
 from datetime import date, datetime
 import json, os, pathlib, base64, urllib.request, urllib.error, urllib.parse
 import threading
+import time
 
 # ── root data directory ──────────────────────────────────────────────────────
 ROOT = pathlib.Path(__file__).parent
@@ -363,9 +364,10 @@ def load_events() -> list[dict]:
         return _GLOBAL_BACKUP["events"]
     return DEFAULT_EVENTS
 
-def save_events(events: list[dict]) -> None:
+def save_events(events: list[dict], *, push: bool = True) -> None:
     EVENTS_FILE.write_text(json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8")
-    _schedule_github_push()
+    if push:
+        _schedule_github_push()
 
 # ── Announcements ─────────────────────────────────────────────────────────────
 ANNOUNCEMENTS_FILE = DATA_DIR / "announcements.json"
@@ -405,9 +407,10 @@ def load_announcements() -> list[dict]:
         return _GLOBAL_BACKUP["announcements"]
     return DEFAULT_ANNOUNCEMENTS
 
-def save_announcements(anns: list[dict]) -> None:
+def save_announcements(anns: list[dict], *, push: bool = True) -> None:
     ANNOUNCEMENTS_FILE.write_text(json.dumps(anns, ensure_ascii=False, indent=2), encoding="utf-8")
-    _schedule_github_push()
+    if push:
+        _schedule_github_push()
 
 # ── League score data ─────────────────────────────────────────────────────────
 SCORES_FILE = DATA_DIR / "scores.csv"
@@ -1445,9 +1448,10 @@ def load_scores() -> pd.DataFrame:
         return pd.DataFrame(_GLOBAL_BACKUP["scores"])
     return _sample_scores()
 
-def save_scores(df: pd.DataFrame) -> None:
+def save_scores(df: pd.DataFrame, *, push: bool = True) -> None:
     df.to_csv(SCORES_FILE, index=False)
-    _schedule_github_push()
+    if push:
+        _schedule_github_push()
 
 # ── Cup bracket data ──────────────────────────────────────────────────────────
 CUP_FILE = DATA_DIR / "cup.json"
@@ -1514,9 +1518,10 @@ def load_cup() -> dict:
         return _GLOBAL_BACKUP["cup"]
     return DEFAULT_CUP
 
-def save_cup(cup: dict) -> None:
+def save_cup(cup: dict, *, push: bool = True) -> None:
     CUP_FILE.write_text(json.dumps(cup, ensure_ascii=False, indent=2), encoding="utf-8")
-    _schedule_github_push()
+    if push:
+        _schedule_github_push()
 
 # ── Outing Match data (Red vs Black) ──────────────────────────────────────────
 OUTING_FILE = DATA_DIR / "outing.json"
@@ -1588,9 +1593,10 @@ def load_outing() -> dict:
         return _GLOBAL_BACKUP["outing"]
     return DEFAULT_OUTING
 
-def save_outing(outing: dict) -> None:
+def save_outing(outing: dict, *, push: bool = True) -> None:
     OUTING_FILE.write_text(json.dumps(outing, ensure_ascii=False, indent=2), encoding="utf-8")
-    _schedule_github_push()
+    if push:
+        _schedule_github_push()
 
 # ── State Export/Import ────────────────────────────────────────────────────────────
 def export_app_state() -> dict:
@@ -1606,23 +1612,46 @@ def export_app_state() -> dict:
     }
 
 def _schedule_github_push() -> None:
-    """Push the full app state to GitHub in a background thread.
+    """Ask for a push of the full app state to GitHub, in the background.
 
-    Running in a daemon thread means the Streamlit response is returned
-    immediately — the GitHub API call (~200 ms) does not block the user.
-    The outcome is recorded via _record_sync_status so admin pages can
-    show whether the last push actually reached GitHub.
+    One daemon worker runs push_state_now() while a push is pending, so a burst
+    of saves ends in one or two pushes that carry the latest state, and pushes
+    never overlap. The Streamlit response is returned immediately; the outcome
+    is recorded via _record_sync_status so admin pages can show it.
     """
-    import threading
-    def _push():
-        if _gh_headers() is None or _gh_api_url() is None:
-            _record_sync_status("disabled")
+    global _PUSH_WORKER
+    with _PUSH_WORKER_LOCK:
+        _PUSH_PENDING.set()
+        if _PUSH_WORKER is not None and _PUSH_WORKER.is_alive():
             return
-        state = export_app_state()
-        ok = github_push_state(state)
-        _record_sync_status("ok" if ok else "failed")
-    t = threading.Thread(target=_push, daemon=True)
-    t.start()
+        _PUSH_WORKER = threading.Thread(target=_push_worker, daemon=True)
+        _PUSH_WORKER.start()
+
+def _push_worker() -> None:
+    global _PUSH_WORKER
+    while True:
+        with _PUSH_WORKER_LOCK:
+            if not _PUSH_PENDING.is_set():
+                _PUSH_WORKER = None
+                return
+            _PUSH_PENDING.clear()
+        try:
+            push_state_now()
+        except Exception:
+            _record_sync_status("failed")
+
+def wait_for_github_push(timeout: float = 10) -> bool:
+    """True once no push is pending or running; False if that takes longer than timeout seconds."""
+    deadline = time.monotonic() + timeout
+    while True:
+        with _PUSH_WORKER_LOCK:
+            worker = _PUSH_WORKER
+            busy = _PUSH_PENDING.is_set() or (worker is not None and worker.is_alive())
+        if not busy:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
 
 # ── Sync status (written by the push thread, read by admin pages) ─────────────
 SYNC_STATUS_FILE = DATA_DIR / ".sync_status.json"
@@ -1653,6 +1682,9 @@ def get_sync_status() -> dict | None:
 # that would overwrite the real league state on GitHub.
 _PUSH_LOCK = threading.Lock()
 _STATE_SECTION_NAMES: tuple[str, ...] = ("scores", "events", "announcements", "cup", "outing")
+_PUSH_PENDING = threading.Event()
+_PUSH_WORKER_LOCK = threading.Lock()
+_PUSH_WORKER: threading.Thread | None = None
 
 def missing_state_sections() -> list[str]:
     """The sections whose live data/ file does not exist, in _STATE_SECTION_NAMES order."""
@@ -1692,16 +1724,18 @@ def push_state_now() -> str:
 def import_app_state(state: dict) -> None:
     """Import application state from a dictionary."""
     if "events" in state:
-        save_events(state["events"])
+        save_events(state["events"], push=False)
     if "announcements" in state:
-        save_announcements(state["announcements"])
+        save_announcements(state["announcements"], push=False)
     if "cup" in state:
-        save_cup(state["cup"])
+        save_cup(state["cup"], push=False)
     if "outing" in state:
-        save_outing(state["outing"])
+        save_outing(state["outing"], push=False)
     if "scores" in state:
         df = pd.DataFrame(state["scores"])
-        save_scores(df)
+        save_scores(df, push=False)
+    # One push for the whole restore, after every section is written.
+    _schedule_github_push()
 
 # ── Backup management ────────────────────────────────────────────────────────────
 def list_backups() -> list[dict]:
