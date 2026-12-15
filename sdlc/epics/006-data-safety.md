@@ -5,7 +5,7 @@ Design: [`docs/data-safety.md`](../../docs/data-safety.md) · Base branch: `main
 | Piece | Feature | Issue | Pull request | Status |
 | :-- | :-- | :-- | :-- | :-- |
 | 1: Safe GitHub saves | 029-data-safety-piece-1-safe-github | #171 | #175 (phases #172-#174) | merged |
-| 2: Startup restore never overwrites | | | | planned |
+| 2: Startup restore never overwrites | 030-data-safety-piece-2-startup-restore | #177 | #180 (phases #178-#179) | merged |
 | 3: Review counts that add up | | | | planned |
 
 Status is one of: `planned`, `building` (the run has started), `in review` (the
@@ -25,7 +25,7 @@ pipeline's pull request is open), `merged`.
 
 ## Next
 
-Start piece 2.
+Start piece 3.
 
 ## Deviations and follow-ups
 
@@ -39,3 +39,11 @@ Start piece 2.
   rather than returning `failed`; only the manual push button is exposed, and the API Data page already
   calls `export_app_state()` on load, so it fails earlier in that case. `import_app_state({})` now schedules
   a push of unchanged state (harmless).
+- Piece 2: built as planned except where the code differed: `scores.csv` is CSV (the plan's test read it as
+  JSON); the page's upload test carries an `export_date` (the page rejects one without it); the page fixture
+  reuses piece 1's admin gate, secrets and `github_load_state` stub. Verify passed first time (605 passed,
+  2 skipped; behave 17 scenarios); CI green.
+- Follow-up (Ollama review, advisory): `list_backups()` skips a `gco_backup_*.json` without a
+  `YYYYMMDD_HHMMSS` stamp in its name. All 10 files in `backup/` on main match, and every writer creates that
+  form, so nothing is hidden today. `upload_backup_name` uses the current time when `export_date` cannot be
+  read (the page validates it first).
