@@ -30,7 +30,7 @@ redesign them.
 
 Read from the code on 2026-12-15 (main at 37a8bbe). Use these exactly.
 
-- `data.py`: `_schedule_github_push()` starts a new daemon thread per call; each thread runs
+- `data.py` before piece 1 (see Done for now): `_schedule_github_push()` started a new daemon thread per call; each thread runs
   `export_app_state()` then `github_push_state(state)` then `_record_sync_status("ok"|"failed")`, or
   `_record_sync_status("disabled")` when `_gh_headers()` or `_gh_api_url()` is None. Every `save_*`
   (`save_scores(df)`, `save_events(list)`, `save_announcements(list)`, `save_cup(dict)`,
@@ -72,7 +72,16 @@ Read from the code on 2026-12-15 (main at 37a8bbe). Use these exactly.
 
 ## Done
 
-Nothing yet.
+- **Piece 1** (#175): `data.py` has `push_state_now() -> "ok"|"failed"|"disabled"|"blocked"` (holds
+  `_PUSH_LOCK`; refills missing sections from GitHub once, else blocks), `missing_state_sections()`,
+  `wait_for_github_push(timeout=10) -> bool`, `_record_sync_status(status, detail="")`, and a single 409
+  retry in `github_push_state`. `_schedule_github_push()` runs one coalescing worker. `save_*(...,
+  *, push=True)`; `import_app_state` saves with `push=False` and schedules one push. `theme.sync_status`
+  shows `blocked`; API Data "Push to GitHub Now" calls `data.push_state_now()`. Tests:
+  `tests/test_github_push_safety.py` (fixtures `data_root`, `github`; autouse `drain_after_test`).
+- Test fact: a test that runs `pages/6_💾_API_Data.py` in `AppTest` must stub `streamlit.page_link`
+  (its Lab link is relative to the app entrypoint) and set `GITHUB_TOKEN`/`GITHUB_REPO` secrets for the
+  push section to render; see `api_data_page` in `tests/test_github_push_safety.py`.
 
 ## Piece 1: Safe GitHub saves
 
