@@ -7,6 +7,7 @@ import pandas as pd
 import numpy as np
 from datetime import date, datetime
 import json, os, pathlib, base64, urllib.request, urllib.error, urllib.parse
+import threading
 
 # ── root data directory ──────────────────────────────────────────────────────
 ROOT = pathlib.Path(__file__).parent
@@ -92,17 +93,19 @@ def github_push_state(state: dict) -> bool:
     url = _gh_api_url()
     if not headers or not url:
         return False
-    try:
-        # Fetch the current file SHA so GitHub accepts the update.
-        current_sha: str | None = None
+
+    def _get_sha() -> str | None:
+        # Fetch the current file SHA so GitHub accepts the update (None when the file is new).
         try:
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=10) as resp:
-                current_sha = json.loads(resp.read()).get("sha")
+                return json.loads(resp.read()).get("sha")
         except urllib.error.HTTPError as e:
             if e.code != 404:
-                return False  # Unexpected error – bail out
+                raise  # Unexpected error – bail out
+            return None
 
+    def _put(sha: str | None) -> bool:
         content_b64 = base64.b64encode(
             json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8")
         ).decode("ascii")
@@ -111,13 +114,22 @@ def github_push_state(state: dict) -> bool:
             "message": f"chore: auto-save GCO state [{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} UTC]",
             "content": content_b64,
         }
-        if current_sha:
-            payload["sha"] = current_sha
+        if sha:
+            payload["sha"] = sha
 
-        data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(url, data=data, headers=headers, method="PUT")
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(url, data=body, headers=headers, method="PUT")
         with urllib.request.urlopen(req, timeout=15) as resp:
-            pushed = resp.status in (200, 201)
+            return resp.status in (200, 201)
+
+    try:
+        try:
+            pushed = _put(_get_sha())
+        except urllib.error.HTTPError as e:
+            if e.code != 409:
+                raise
+            # Someone else updated the file since we read its SHA: read it again, try once more.
+            pushed = _put(_get_sha())
     except Exception:
         return False
     if pushed:
@@ -1615,12 +1627,13 @@ def _schedule_github_push() -> None:
 # ── Sync status (written by the push thread, read by admin pages) ─────────────
 SYNC_STATUS_FILE = DATA_DIR / ".sync_status.json"
 
-def _record_sync_status(status: str) -> None:
-    """status: 'ok' | 'failed' | 'disabled'."""
+def _record_sync_status(status: str, detail: str = "") -> None:
+    """status: 'ok' | 'failed' | 'disabled' | 'blocked'; detail names the missing sections when blocked."""
     try:
         SYNC_STATUS_FILE.write_text(json.dumps({
             "status": status,
             "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "detail": detail,
         }), encoding="utf-8")
     except Exception:
         pass
@@ -1633,6 +1646,48 @@ def get_sync_status() -> dict | None:
     except Exception:
         pass
     return None
+
+# ── Safe pushes ───────────────────────────────────────────────────────────────
+# One push at a time, and never a section that is not real data: a missing data/
+# file means load_* would return a backup, DEFAULT_* or sample scores, and pushing
+# that would overwrite the real league state on GitHub.
+_PUSH_LOCK = threading.Lock()
+_STATE_SECTION_NAMES: tuple[str, ...] = ("scores", "events", "announcements", "cup", "outing")
+
+def missing_state_sections() -> list[str]:
+    """The sections whose live data/ file does not exist, in _STATE_SECTION_NAMES order."""
+    files = {
+        "scores": SCORES_FILE,
+        "events": EVENTS_FILE,
+        "announcements": ANNOUNCEMENTS_FILE,
+        "cup": CUP_FILE,
+        "outing": OUTING_FILE,
+    }
+    return [name for name in _STATE_SECTION_NAMES if not pathlib.Path(files[name]).exists()]
+
+def push_state_now() -> str:
+    """Push the live state to GitHub now: 'ok', 'failed', 'disabled' or 'blocked'.
+
+    Holds _PUSH_LOCK for the whole run, so pushes never overlap. A missing section
+    is refilled from GitHub once; if it is still missing nothing is pushed.
+    """
+    with _PUSH_LOCK:
+        if _gh_headers() is None or _gh_api_url() is None:
+            _record_sync_status("disabled")
+            return "disabled"
+        missing = missing_state_sections()
+        if missing:
+            gh_state = github_load_state()
+            if gh_state:
+                _sync_github_to_local(gh_state)
+            missing = missing_state_sections()
+            if missing:
+                _record_sync_status("blocked", ", ".join(missing))
+                return "blocked"
+        state = export_app_state()
+        ok = github_push_state(state)
+        _record_sync_status("ok" if ok else "failed")
+        return "ok" if ok else "failed"
 
 def import_app_state(state: dict) -> None:
     """Import application state from a dictionary."""
