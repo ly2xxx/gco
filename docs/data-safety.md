@@ -47,8 +47,8 @@ Read from the code on 2026-12-15 (main at 37a8bbe). Use these exactly.
 - `pages/6_💾_API_Data.py`: "Push to GitHub Now" calls `github_push_state(export_app_state())`
   directly and then `_record_sync_status`.
 - `data.py`: `_load_latest_backup()` returns the newest `backup/gco_backup_*.json` (sorted by name)
-  as `(dict, path)`; `_GLOBAL_BACKUP` holds it. At import, `_sync_backup_to_local()` writes a backup
-  section into data/ when the file is missing **or older (mtime) than the backup file**.
+  as `(dict, path)`; `_GLOBAL_BACKUP` holds it. Before piece 2, `_sync_backup_to_local()` also replaced
+  data/ files older (mtime) than the backup file; see Done.
 - `pages/6_💾_API_Data.py`: an uploaded JSON is written to `BACKUP_DIR / dest_name`, where
   `dest_name` is the upload's own name if it matches `gco_backup_\d{8}_\d{6}\.json`, else
   `gco_backup_<export_date as YYYYMMDD_HHMMSS>.json`. `list_backups()` returns
@@ -79,6 +79,11 @@ Read from the code on 2026-12-15 (main at 37a8bbe). Use these exactly.
   *, push=True)`; `import_app_state` saves with `push=False` and schedules one push. `theme.sync_status`
   shows `blocked`; API Data "Push to GitHub Now" calls `data.push_state_now()`. Tests:
   `tests/test_github_push_safety.py` (fixtures `data_root`, `github`; autouse `drain_after_test`).
+- **Piece 2** (#180): `_sync_backup_to_local()` fills only missing data/ files. Uploads are saved as
+  `backup/gco_upload_<YYYYMMDD_HHMMSS>.json` via `data.upload_backup_name(original_name, export_date)`,
+  with `UPLOAD_PREVIEW_MESSAGE` on the page. `list_backups()` returns both kinds newest timestamp first,
+  each with `"kind": "backup"|"upload"`; the Restore picker marks uploads ` · upload`.
+  `_load_latest_backup()` still reads only `gco_backup_*`. Tests: `tests/test_startup_backup_restore.py`.
 - Test fact: a test that runs `pages/6_💾_API_Data.py` in `AppTest` must stub `streamlit.page_link`
   (its Lab link is relative to the app entrypoint) and set `GITHUB_TOKEN`/`GITHUB_REPO` secrets for the
   push section to render; see `api_data_page` in `tests/test_github_push_safety.py`.
