@@ -7,6 +7,7 @@ import pandas as pd
 import numpy as np
 from datetime import date, datetime
 import json, os, pathlib, base64, urllib.request, urllib.error, urllib.parse
+import re
 import threading
 import time
 
@@ -33,6 +34,32 @@ def save_to_backup(state_data: dict) -> str:
     path = BACKUP_DIR / f"gco_backup_{ts}.json"
     path.write_text(json.dumps(state_data, ensure_ascii=False, indent=2), encoding="utf-8")
     return str(path)
+
+def _upload_stamp(export_date: object) -> str:
+    """YYYYMMDD_HHMMSS from a datetime, a stamp, or an ISO date string; now when it can't be read."""
+    if hasattr(export_date, "strftime"):
+        return export_date.strftime("%Y%m%d_%H%M%S")
+    raw = str(export_date or "").strip()
+    if re.fullmatch(r"\d{8}_\d{6}", raw):
+        return raw
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        parsed = None
+    if parsed is not None:
+        return parsed.strftime("%Y%m%d_%H%M%S")
+    return datetime.now().strftime("%Y%m%d_%H%M%S")
+
+def upload_backup_name(original_name: str, export_date: str) -> str:
+    """Name an uploaded JSON as a preview upload file, never as a startup backup.
+
+    Uploads are gco_upload_<YYYYMMDD_HHMMSS>.json: the Restore picker lists them,
+    but _load_latest_backup() (the startup fallback) only reads gco_backup_*.json.
+    """
+    name = pathlib.Path(original_name or "").name
+    match = re.fullmatch(r"gco_(?:backup|upload)_(\d{8}_\d{6})\.json", name)
+    stamp = match.group(1) if match else _upload_stamp(export_date)
+    return f"gco_upload_{stamp}.json"
 
 # ── GitHub persistence helpers ────────────────────────────────────────────────
 # Stores the entire app state as a single JSON file in the GitHub repo.
@@ -231,23 +258,25 @@ if _GH_STATE:
 _GLOBAL_BACKUP, _LATEST_BACKUP_PATH = _load_latest_backup()
 
 def _sync_backup_to_local() -> None:
-    if not _GLOBAL_BACKUP or not _LATEST_BACKUP_PATH: return
-    backup_mtime = _LATEST_BACKUP_PATH.stat().st_mtime
-    
-    def is_backup_newer(file_name):
-        file_path = DATA_DIR / file_name
-        if not file_path.exists(): return True
-        return backup_mtime > file_path.stat().st_mtime
-        
-    if is_backup_newer("scores.csv") and "scores" in _GLOBAL_BACKUP:
+    """Fill data/ files that are missing from the newest backup; never replace one that exists.
+
+    An existing data/ file is the live state. Comparing file dates used to let any
+    newer file in backup/ (an uploaded preview, say) replace it at startup.
+    """
+    if not _GLOBAL_BACKUP: return
+
+    def is_missing(file_name):
+        return not (DATA_DIR / file_name).exists()
+
+    if is_missing("scores.csv") and "scores" in _GLOBAL_BACKUP:
         pd.DataFrame(_GLOBAL_BACKUP["scores"]).to_csv(DATA_DIR / "scores.csv", index=False)
-    if is_backup_newer("announcements.json") and "announcements" in _GLOBAL_BACKUP:
+    if is_missing("announcements.json") and "announcements" in _GLOBAL_BACKUP:
         (DATA_DIR / "announcements.json").write_text(json.dumps(_GLOBAL_BACKUP["announcements"], ensure_ascii=False, indent=2), encoding="utf-8")
-    if is_backup_newer("events.json") and "events" in _GLOBAL_BACKUP:
+    if is_missing("events.json") and "events" in _GLOBAL_BACKUP:
         (DATA_DIR / "events.json").write_text(json.dumps(_GLOBAL_BACKUP["events"], ensure_ascii=False, indent=2), encoding="utf-8")
-    if is_backup_newer("cup.json") and "cup" in _GLOBAL_BACKUP:
+    if is_missing("cup.json") and "cup" in _GLOBAL_BACKUP:
         (DATA_DIR / "cup.json").write_text(json.dumps(_GLOBAL_BACKUP["cup"], ensure_ascii=False, indent=2), encoding="utf-8")
-    if is_backup_newer("outing.json") and "outing" in _GLOBAL_BACKUP:
+    if is_missing("outing.json") and "outing" in _GLOBAL_BACKUP:
         (DATA_DIR / "outing.json").write_text(json.dumps(_GLOBAL_BACKUP["outing"], ensure_ascii=False, indent=2), encoding="utf-8")
 
 _sync_backup_to_local()
@@ -1740,19 +1769,29 @@ def import_app_state(state: dict) -> None:
 # ── Backup management ────────────────────────────────────────────────────────────
 def list_backups() -> list[dict]:
     """List all backup files with metadata."""
-    backups = []
-    for path in sorted(BACKUP_DIR.glob("gco_backup_*.json"), reverse=True):
+    records: list[tuple[int, str, dict]] = []
+    paths = sorted(BACKUP_DIR.glob("gco_backup_*.json")) + sorted(BACKUP_DIR.glob("gco_upload_*.json"))
+    for path in paths:
+        match = re.fullmatch(r"gco_(backup|upload)_(\d{8})_(\d{6})\.json", path.name)
+        if match is None:
+            continue
+        kind = match.group(1)
+        stamp = int(match.group(2) + match.group(3))
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            backups.append({
+            entry = {
                 "filename": path.name,
                 "path": str(path),
-                "date": data.get("export_date", path.stem.replace("gco_backup_", "")),
+                "date": data.get("export_date", f"{match.group(2)}_{match.group(3)}"),
                 "data": data
-            })
+            }
         except:
-            pass
-    return backups
+            continue
+        entry["kind"] = kind
+        records.append((stamp, path.name, entry))
+    # Newest timestamp first, whatever the prefix; the filename only breaks ties.
+    records.sort(key=lambda item: (-item[0], item[1]))
+    return [entry for _, _, entry in records]
 
 def compute_diff(backup: dict, current: dict) -> dict:
     """Compute granular differences between backup and current state.
