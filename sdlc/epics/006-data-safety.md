@@ -4,7 +4,7 @@ Design: [`docs/data-safety.md`](../../docs/data-safety.md) · Base branch: `main
 
 | Piece | Feature | Issue | Pull request | Status |
 | :-- | :-- | :-- | :-- | :-- |
-| 1: Safe GitHub saves | | | | planned |
+| 1: Safe GitHub saves | 029-data-safety-piece-1-safe-github | #171 | #175 (phases #172-#174) | merged |
 | 2: Startup restore never overwrites | | | | planned |
 | 3: Review counts that add up | | | | planned |
 
@@ -25,8 +25,17 @@ pipeline's pull request is open), `merged`.
 
 ## Next
 
-The user reviews and merges the design pull request; then start piece 1.
+Start piece 2.
 
 ## Deviations and follow-ups
 
-None yet.
+- Piece 1: built as planned except where the code differed: `threading`/`time` were not imported at module
+  level (added); `theme.sync_status` takes the Streamlit module and reads the status itself, so the page's
+  blocked branch calls `sync_status(st)`; tests compare pushed states without `export_date`; the page test
+  stubs `streamlit.page_link`. Verify passed (590 passed, 2 skipped; behave 17 scenarios); CI green.
+- Follow-up (pre-existing, not fixed): restoring a backup with zero score rows writes a header-less
+  `scores.csv`, and `load_scores()` then raises `EmptyDataError`.
+- Follow-up (Ollama review, advisory): `push_state_now()` lets an `export_app_state()` exception escape
+  rather than returning `failed`; only the manual push button is exposed, and the API Data page already
+  calls `export_app_state()` on load, so it fails earlier in that case. `import_app_state({})` now schedules
+  a push of unchanged state (harmless).
