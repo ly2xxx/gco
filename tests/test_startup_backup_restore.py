@@ -126,3 +126,79 @@ def test_upload_backup_name_keeps_the_timestamp_from_a_backup_or_upload_name(ori
 ])
 def test_upload_backup_name_falls_back_to_export_date(original_name, export_date):
     assert data.upload_backup_name(original_name, export_date) == "gco_upload_20260330_214142.json"
+
+
+# ── Phase 2: the API Data page ────────────────────────────────────────────────
+UPLOAD_PREVIEW_MESSAGE = (
+    "已保存为预览备份；仅可通过 Restore 恢复。\n"
+    "Saved for preview only; it restores only through Restore."
+)
+API_DATA_PAGE = pathlib.Path(__file__).resolve().parent.parent / "pages" / "6_💾_API_Data.py"
+ADMIN_TOKEN = "-".join(("restore", "admin"))
+
+
+class _FakeUpload(io.BytesIO):
+    def __init__(self, name: str, payload: bytes) -> None:
+        super().__init__(payload)
+        self.name = name
+
+    def read(self, *args, **kwargs):
+        self.seek(0)
+        return super().read(*args, **kwargs)
+
+
+@pytest.fixture
+def api_data_page(monkeypatch, data_paths):
+    """The API Data page as an admin, with GitHub configured but never called."""
+    from streamlit.testing.v1 import AppTest
+
+    # The page's Lab link is relative to the app entrypoint, which AppTest can't resolve (see piece 1).
+    monkeypatch.setattr(streamlit, "page_link", lambda *args, **kwargs: None)
+    monkeypatch.setattr(data, "github_load_state", lambda: None)
+
+    def run(upload=None):
+        monkeypatch.setattr(streamlit, "file_uploader", lambda *args, **kwargs: upload)
+        at = AppTest.from_file(str(API_DATA_PAGE), default_timeout=30)
+        at.secrets["ADMIN_TOKEN"] = ADMIN_TOKEN
+        at.secrets["GITHUB_TOKEN"] = "t"
+        at.secrets["GITHUB_REPO"] = "owner/repo"
+        at.query_params["admin"] = ADMIN_TOKEN
+        at.run()
+        return at
+
+    return run
+
+
+def test_upload_on_api_data_page_writes_an_upload_and_shows_the_preview_message(api_data_page, data_paths):
+    _, backup_dir = data_paths
+    # The page rejects a JSON without export_date, so the upload carries one.
+    payload = json.dumps({"export_date": "2026-05-05T05:05:05", "scores": []}).encode("utf-8")
+    at = api_data_page(_FakeUpload("gco_backup_20260330_214142.json", payload))
+    assert not at.exception
+    if not (backup_dir / "gco_upload_20260330_214142.json").exists():
+        button = next(b for b in at.button if "上传" in b.label or "Upload" in b.label)
+        at = button.click().run()
+    assert (backup_dir / "gco_upload_20260330_214142.json").exists()
+    assert not (backup_dir / "gco_backup_20260330_214142.json").exists()
+    assert UPLOAD_PREVIEW_MESSAGE in [element.value for element in at.success]
+
+
+def test_restore_picker_labels_uploads_with_the_upload_marker(api_data_page, data_paths):
+    _, backup_dir = data_paths
+    _write_json(backup_dir / "gco_backup_20250101_000000.json", {"export_date": "2025-01-01T00:00:00", "scores": []})
+    _write_json(backup_dir / "gco_upload_20260101_000000.json", {"export_date": "2026-01-01T00:00:00", "scores": []})
+    at = api_data_page()
+    assert not at.exception
+    options = [str(option) for widget in list(at.selectbox) + list(at.radio)
+               for option in list(getattr(widget, "options", None) or widget.proto.options)]
+    uploads = [o for o in options if "gco_upload_20260101_000000.json" in o]
+    backups = [o for o in options if "gco_backup_20250101_000000.json" in o]
+    assert uploads and all("· upload" in o for o in uploads)
+    assert backups and not any("· upload" in o for o in backups)
+
+
+def test_api_data_page_saves_uploads_through_upload_backup_name():
+    source = API_DATA_PAGE.read_text(encoding="utf-8")
+    assert "upload_backup_name(" in source
+    assert "UPLOAD_PREVIEW_MESSAGE" in source
+    assert "· upload" in source
