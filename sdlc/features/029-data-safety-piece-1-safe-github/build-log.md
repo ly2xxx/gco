@@ -31,3 +31,17 @@ Deviations:
 - The import test compares the five save calls as a set (the plan allows this): `import_app_state` keeps its existing order.
 
 Follow-up outside this plan: restoring a backup with zero score rows makes `load_scores()` raise `EmptyDataError` (a pre-existing bug in `import_app_state`/`save_scores`, reproducible on main). Not fixed here.
+
+## Phase 3: Admin-facing push outcomes
+
+Status: passed. Files changed: `theme.py`, `pages/6_💾_API_Data.py`, `tests/test_github_push_safety.py`.
+
+`theme.sync_status` shows a bilingual warning (Chinese first) for a `blocked` status, naming the missing sections and saying nothing was pushed so GitHub still holds the last good state. "Push to GitHub Now" calls `data.push_state_now()` and reports ok, failed, disabled or (through `sync_status`) blocked; the page no longer imports or calls `github_push_state` or `_record_sync_status`.
+
+Commands:
+- `sdlc_stage.py verify --feature 029-data-safety-piece-1-safe-github --phase 3` → attempts 1 and 2 failed (the four page tests: `StreamlitPageNotFoundError` from the page's `st.page_link`), attempt 3 run with `--full` passed: whole suite (`python -m pytest -q`: 590 passed, 2 skipped; `behave`: 6 features, 17 scenarios passed) and the Verify blocks of phases 1, 2 and 3 (24 passed).
+
+Deviations:
+- `theme.sync_status(st_module)` takes the Streamlit module and reads the status itself through `data.get_sync_status()`; the plan's snippets passed a status dict instead. Followed the code: the blocked branch reads `s.get("detail")`, the page's blocked branch calls `sync_status(st)` (the status `push_state_now()` just recorded), and `test_blocked_sync_status_warning_is_bilingual_and_names_missing_sections` stubs `data.get_sync_status` and runs `theme.sync_status(st)`. Same test names and assertions.
+- The page fixture also sets `GITHUB_TOKEN` and `GITHUB_REPO` secrets (the push button renders only when GitHub sync is configured), stubs `data.github_load_state` (the page reads it in an expander) and stubs `streamlit.page_link`: the page links to `pages/7_🧪_Scorecard_Lab.py` relative to the app's entrypoint, which AppTest cannot resolve when the page itself is the entrypoint (patching `PagesManager.uses_pages_directory`, as the League tests do, was not enough). No existing test ran this page.
+- The admin gate is `auth.is_admin_user()`: the fixture sets `ADMIN_TOKEN` in secrets and the `admin` query parameter, as `tests/test_scorecard_review_ui.py` does.

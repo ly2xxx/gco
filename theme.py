@@ -272,6 +272,18 @@ def show_flash(st_module):
             pass  # older Streamlit without st.toast
 
 
+_BLOCKED_SYNC_MESSAGE = (
+    "已阻止推送：缺少 {sections} 的实时数据。未推送任何内容，GitHub 仍保留上一次完好的状态。\n\n"
+    "Push blocked: live {sections} data is missing. "
+    "Nothing was pushed, so GitHub still holds the last good state."
+)
+
+
+def _blocked_sync_message(detail: str) -> str:
+    sections = (detail or "").strip() or "scores, events, announcements, cup, outing"
+    return _BLOCKED_SYNC_MESSAGE.format(sections=sections)
+
+
 def sync_status(st_module):
     """Show admins whether the last GitHub push succeeded (call inside admin sections)."""
     from data import get_sync_status
@@ -282,6 +294,8 @@ def sync_status(st_module):
         st_module.caption(f"☁️ 云端同步正常 · Synced to GitHub at {s.get('time', '?')}")
     elif s.get("status") == "disabled":
         st_module.caption("☁️ 未配置 GitHub 同步，数据仅保存在本机 · GitHub sync not configured — data is saved locally only")
+    elif s.get("status") == "blocked":
+        st_module.warning(_blocked_sync_message(s.get("detail") or ""))
     else:
         st_module.warning(
             f"⚠️ 上次云端同步失败（{s.get('time', '?')}）。成绩已保存在本地，但尚未推送到 GitHub，"
