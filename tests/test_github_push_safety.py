@@ -2,9 +2,14 @@
 
 No network, no secrets, no real data/: every path comes from tmp_path and urlopen is patched.
 """
+import base64
 import json
 import pathlib
+import threading
+import time
 import urllib.error
+
+import pandas as pd
 
 import pytest
 import streamlit
@@ -178,3 +183,145 @@ def test_github_push_state_returns_false_when_the_409_retry_also_fails(data_root
     monkeypatch.setattr(data.urllib.request, "urlopen", _conflicting_urlopen(calls, conflicts=99))
     assert data.github_push_state({"scores": []}) is False
     assert sum(1 for m, u in calls if m == "PUT") == 2
+
+
+# ── Phase 2: one coalescing worker, and saves that opt out of pushing ─────────
+
+@pytest.fixture(autouse=True)
+def drain_after_test(monkeypatch):
+    """Let any background push finish while this test's stubs are still in place."""
+    yield
+    data._PUSH_PENDING.clear()
+    data.wait_for_github_push(timeout=5)
+
+
+def _save_live_sections() -> None:
+    data.save_events([], push=False)
+    data.save_announcements([], push=False)
+    data.save_cup({}, push=False)
+    data.save_outing({}, push=False)
+    data.save_scores(pd.DataFrame(columns=["Player", "Game", "Gross_Score"]), push=False)
+
+
+def _enable_github(monkeypatch):
+    monkeypatch.setattr(data, "_gh_headers", lambda: {"Authorization": "token t"})
+    monkeypatch.setattr(data, "_gh_api_url", lambda: STATE_URL)
+
+
+def _without_export_date(state):
+    """export_app_state() stamps the time of each export; compare the data, not the stamp."""
+    return {k: v for k, v in state.items() if k != "export_date"}
+
+
+def _blocking_push(monkeypatch):
+    started, release = threading.Event(), threading.Event()
+
+    def slow(state):
+        started.set()
+        release.wait(5)
+        return True
+
+    monkeypatch.setattr(data, "github_push_state", slow)
+    return started, release
+
+
+def test_wait_for_github_push_times_out_while_a_push_runs_then_returns_true(data_root, monkeypatch):
+    _save_live_sections()
+    _enable_github(monkeypatch)
+    started, release = _blocking_push(monkeypatch)
+    data._schedule_github_push()
+    assert started.wait(5)
+    assert data.wait_for_github_push(timeout=0.05) is False
+    release.set()
+    assert data.wait_for_github_push(timeout=5) is True
+
+
+def test_scheduled_pushes_never_overlap_and_the_last_push_holds_the_latest_state(data_root, monkeypatch):
+    _save_live_sections()
+    _enable_github(monkeypatch)
+    calls = []
+
+    def record(state):
+        calls.append({"start": time.monotonic(), "state": state})
+        time.sleep(0.02)
+        calls[-1]["end"] = time.monotonic()
+        return True
+
+    monkeypatch.setattr(data, "github_push_state", record)
+    threads = [threading.Thread(target=data._schedule_github_push) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    data.save_announcements([{"id": 99}], push=True)
+    assert data.wait_for_github_push(timeout=5) is True
+    assert calls
+    ordered = sorted(calls, key=lambda c: c["start"])
+    for prev, cur in zip(ordered, ordered[1:]):
+        assert prev["end"] <= cur["start"] + 1e-9
+    assert _without_export_date(calls[-1]["state"]) == _without_export_date(data.export_app_state())
+    assert calls[-1]["state"]["announcements"] == [{"id": 99}]
+    assert len(calls) <= 11
+
+
+def test_second_schedule_reuses_the_running_worker(data_root, monkeypatch):
+    _save_live_sections()
+    _enable_github(monkeypatch)
+    started, release = _blocking_push(monkeypatch)
+    data._schedule_github_push()
+    assert started.wait(5)
+    worker = data._PUSH_WORKER
+    data._schedule_github_push()
+    assert data._PUSH_WORKER is worker
+    release.set()
+    assert data.wait_for_github_push(timeout=5) is True
+
+
+SAVE_NAMES = ("save_scores", "save_events", "save_announcements", "save_cup", "save_outing")
+
+
+def test_save_functions_with_push_false_write_without_scheduling(data_root, monkeypatch):
+    scheduled = []
+    monkeypatch.setattr(data, "_schedule_github_push", lambda: scheduled.append(1))
+    _save_live_sections()
+    assert all(pathlib.Path(getattr(data, name)).exists() for name in LIVE_FILES)
+    assert scheduled == []
+
+
+def test_save_functions_by_default_write_and_schedule_once(data_root, monkeypatch):
+    scheduled = []
+    monkeypatch.setattr(data, "_schedule_github_push", lambda: scheduled.append(1))
+    data.save_events([])
+    data.save_announcements([])
+    data.save_cup({})
+    data.save_outing({})
+    data.save_scores(pd.DataFrame(columns=["Player", "Game", "Gross_Score"]))
+    assert all(pathlib.Path(getattr(data, name)).exists() for name in LIVE_FILES)
+    assert len(scheduled) == 5
+
+
+def test_import_app_state_saves_without_push_and_schedules_one_push(data_root, monkeypatch):
+    _save_live_sections()
+    state = data.export_app_state()
+    save_calls, scheduled = [], []
+    for name in SAVE_NAMES:
+        monkeypatch.setattr(data, name, lambda *args, _n=name, **kwargs: save_calls.append((_n, kwargs)))
+    monkeypatch.setattr(data, "_schedule_github_push", lambda: scheduled.append(1))
+    data.import_app_state(state)
+    assert set((n, tuple(sorted(k.items()))) for n, k in save_calls) == {(n, (("push", False),)) for n in SAVE_NAMES}
+    assert len(save_calls) == 5
+    assert len(scheduled) == 1
+
+
+def test_restore_pushes_the_imported_state_once(data_root, github):
+    calls = github
+    _save_live_sections()
+    # One score row: a restore of zero rows writes a header-less scores.csv that pandas cannot read back.
+    data.save_scores(pd.DataFrame([{"Player": "李扬", "Game": "Game 1", "Gross_Score": 95}]), push=False)
+    state = data.export_app_state()
+    data.import_app_state(state)
+    assert data.wait_for_github_push(timeout=5) is True
+    puts = _puts(calls)
+    assert len(puts) == 1
+    pushed = json.loads(base64.b64decode(puts[0][1]["content"]))
+    assert _without_export_date(pushed) == _without_export_date(state)
