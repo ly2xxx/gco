@@ -325,3 +325,93 @@ def test_restore_pushes_the_imported_state_once(data_root, github):
     assert len(puts) == 1
     pushed = json.loads(base64.b64decode(puts[0][1]["content"]))
     assert _without_export_date(pushed) == _without_export_date(state)
+
+
+# ── Phase 3: what admins see ──────────────────────────────────────────────────
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+import theme  # noqa: E402,F401
+
+API_DATA_PAGE = str(pathlib.Path(__file__).resolve().parent.parent / "pages" / "6_💾_API_Data.py")
+ADMIN_TOKEN = "-".join(("push", "admin"))
+BLOCKED_STATUS = {"status": "blocked", "time": "2026-01-01 00:00:00", "detail": "scores, cup"}
+
+
+def _page_text(at):
+    return "\n".join(str(e.value) for group in (at.success, at.warning, at.error, at.info, at.markdown)
+                     for e in group)
+
+
+@pytest.fixture
+def api_data_page(monkeypatch, data_root):
+    """The API Data page as an admin with GitHub configured; push_state_now and the status are stubbed."""
+    # The page links to the Scorecard Lab with a path relative to the app's entrypoint, which AppTest
+    # cannot resolve when the page itself is the entrypoint; the link is not under test.
+    monkeypatch.setattr(streamlit, "page_link", lambda *args, **kwargs: None)
+    calls = []
+
+    def start(push_outcome="ok", status=None):
+        monkeypatch.setattr(data, "push_state_now", lambda: calls.append("push_state_now") or push_outcome)
+        monkeypatch.setattr(data, "get_sync_status", lambda: status if status is not None else
+                            {"status": "ok", "time": "2026-01-01 00:00:00", "detail": ""})
+        monkeypatch.setattr(data, "github_push_state", lambda state: pytest.fail("the page must not call github_push_state"))
+        monkeypatch.setattr(data, "github_load_state", lambda: None)
+        monkeypatch.setattr(data, "list_backups", lambda: [])
+        at = AppTest.from_file(API_DATA_PAGE, default_timeout=30)
+        at.secrets["ADMIN_TOKEN"] = ADMIN_TOKEN
+        at.secrets["GITHUB_TOKEN"] = "t"
+        at.secrets["GITHUB_REPO"] = "owner/repo"
+        at.query_params["admin"] = ADMIN_TOKEN
+        at.run()
+        assert not at.exception
+        return at, calls
+
+    return start
+
+
+def _click_push(at):
+    button = next((b for b in at.button if "Push to GitHub Now" in b.label), None)
+    assert button is not None, "page 6 did not render the Push to GitHub Now button; check the admin-gate session setup"
+    button.click()
+    at.run()
+    assert not at.exception
+
+
+def test_blocked_sync_status_warning_is_bilingual_and_names_missing_sections(monkeypatch):
+    monkeypatch.setattr(data, "get_sync_status", lambda: dict(BLOCKED_STATUS))
+    at = AppTest.from_string("import streamlit as st\nimport theme\ntheme.sync_status(st)\n").run()
+    assert not at.exception
+    text = _page_text(at)
+    assert "scores" in text and "cup" in text
+    assert "已阻止推送" in text and "Push blocked" in text
+    assert text.index("已阻止推送") < text.index("Push blocked")
+    assert "Nothing was pushed" in text
+    assert at.warning
+
+
+def test_push_button_reports_ok(api_data_page):
+    at, calls = api_data_page("ok")
+    _click_push(at)
+    assert calls == ["push_state_now"]
+    assert "Pushed to GitHub" in _page_text(at)
+
+
+def test_push_button_reports_blocked_with_the_bilingual_warning(api_data_page):
+    at, calls = api_data_page("blocked", dict(BLOCKED_STATUS))
+    _click_push(at)
+    assert calls == ["push_state_now"]
+    text = _page_text(at)
+    assert "scores" in text and "cup" in text
+    assert "Nothing was pushed" in text
+    assert text.index("已阻止推送") < text.index("Push blocked")
+
+
+@pytest.mark.parametrize("outcome, expected", [
+    ("failed", "Push to GitHub failed"),
+    ("disabled", "GitHub is not configured"),
+])
+def test_push_button_reports_failed_and_disabled(api_data_page, outcome, expected):
+    at, calls = api_data_page(outcome)
+    _click_push(at)
+    assert calls == ["push_state_now"]
+    assert expected in _page_text(at)

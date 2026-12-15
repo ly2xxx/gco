@@ -16,10 +16,10 @@ from data import (
     load_outing, save_outing,
     save_to_backup, list_backups, compute_diff,
     export_app_state, import_app_state,
-    github_push_state, github_load_state,
-    _record_sync_status,
+    github_load_state,
     BACKUP_DIR,
 )
+import data
 
 st.set_page_config(page_title="GCO | Data API", page_icon="💾", layout="wide")
 inject_theme(st)
@@ -134,12 +134,16 @@ else:
         st.markdown("<br>", unsafe_allow_html=True)
         if st.button("🚀 Push to GitHub Now", help="Immediately sync current app state to GitHub"):
             with st.spinner("Pushing to GitHub…"):
-                ok = github_push_state(state_data)
-            _record_sync_status("ok" if ok else "failed")
-            if ok:
-                st.success("✅ Pushed successfully!")
-            else:
-                st.error("❌ Push failed — check token/repo in secrets.")
+                outcome = data.push_state_now()
+            if outcome == "ok":
+                st.success("✅ 已推送到 GitHub。\n\nPushed to GitHub.")
+            elif outcome == "disabled":
+                st.info("ℹ️ 未配置 GitHub，未推送。\n\nGitHub is not configured. Nothing was pushed.")
+            elif outcome == "failed":
+                st.error("❌ 推送 GitHub 失败，GitHub 仍保留上一次完好的状态。\n\n"
+                         "Push to GitHub failed. GitHub still holds the last good state.")
+            else:  # "blocked": the recorded status names the missing sections
+                sync_status(st)
 
 # ── Restore from Backup ───────────────────────────────────────────────────────
 st.markdown("---")
