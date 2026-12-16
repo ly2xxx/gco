@@ -198,11 +198,78 @@ def test_checks_include_hole_mismatch_and_existing_score(league, monkeypatch):
     monkeypatch.setattr(data, "load_scores", lambda: pd.DataFrame(
         [{"Player": "Neo", "Tournament": TOURNAMENT, "Game": "Game 1", "Gross_Score": 80}]))
     store = sw.InMemorySubmissionStore()
-    app = _app(store, FakeRead(_readable(gross=10, holes={1: 4, 2: 5})))
+    app = _app(store, FakeRead(_readable(gross=10, holes={hole: 4 for hole in range(1, 19)})))
     submission = _submit(store, app)
     checks = sw.review(app, submission.id)["checks"]
-    assert {"type": "hole_total_mismatch", "player": "Neo", "holes": 9, "gross": 10} in checks
+    assert [c for c in checks if c["type"] == "hole_total_mismatch"] == [
+        {"type": "hole_total_mismatch", "player": "Neo", "holes": 72, "gross": 10}]
     assert any(c["type"] == "existing_score" and c["player"] == "Neo" for c in checks)
+
+
+# Data safety piece 3: a full card's counts replace the reader's; the hole check needs 18 holes and a gross.
+READER_COUNTS = {"eagles": 1, "birdies": 2, "pars": 3, "bogeys": 4, "double_bogeys_or_worse": 5}
+ALL_PARS = {hole: 4 for hole in range(1, 19)}
+
+
+def _card(holes, pars=ALL_PARS, found=None):
+    found = {"gross": sum(holes.values()), **READER_COUNTS} if found is None else found
+    return league_scorecard.LeagueScorecardPlayersResult(
+        players=[league_scorecard.ScorecardPlayerEntry(index=0, label="Neo", found_fields=found, hole_scores=holes)],
+        pars=pars)
+
+
+def _reviewed(card):
+    store = sw.InMemorySubmissionStore()
+    app = _app(store, FakeRead(card))
+    payload = sw.review(app, _submit(store, app).id)
+    return payload["read"]["players"][0]["fields"], payload["checks"]
+
+
+def _counts(fields):
+    return [fields[key] for key in league_scorecard.COUNT_FIELD_KEYS]
+
+
+def _mismatches(checks):
+    return [c for c in checks if c["type"] == "hole_total_mismatch"]
+
+
+def test_full_card_counts_replace_reader_counts(league, no_scores):
+    fields, checks = _reviewed(_card({hole: 4 for hole in range(1, 19)}))
+    assert _counts(fields) == [0, 0, 18, 0, 0]
+    assert fields["gross"] == 72 and _mismatches(checks) == []
+
+
+def test_full_card_counts_cover_every_score_type(league, no_scores):
+    holes = {**{hole: 5 for hole in range(1, 19)}, 1: 2, 2: 3, 3: 4, 4: 6}
+    fields, _ = _reviewed(_card(holes))
+    assert _counts(fields) == [1, 1, 1, 14, 1]
+
+
+def test_incomplete_pars_keep_reader_counts(league, no_scores):
+    pars = {hole: 4 for hole in range(1, 18)}
+    fields, _ = _reviewed(_card({hole: 4 for hole in range(1, 19)}, pars=pars))
+    assert _counts(fields) == list(READER_COUNTS.values())
+
+
+def test_fewer_than_18_holes_keep_reader_counts(league, no_scores):
+    fields, _ = _reviewed(_card({hole: 4 for hole in range(1, 18)}))
+    assert _counts(fields) == list(READER_COUNTS.values())
+
+
+def test_17_holes_with_gross_have_no_hole_total_mismatch(league, no_scores):
+    found = {"gross": 90, **READER_COUNTS}
+    fields, checks = _reviewed(_card({hole: 4 for hole in range(1, 18)}, found=found))
+    assert fields["gross"] == 90 and _mismatches(checks) == []
+
+
+def test_18_holes_without_gross_have_no_hole_total_mismatch(league, no_scores):
+    fields, checks = _reviewed(_card({hole: 4 for hole in range(1, 19)}, found=dict(READER_COUNTS)))
+    assert "gross" not in fields and _mismatches(checks) == []
+
+
+def test_18_holes_with_matching_gross_have_no_hole_total_mismatch(league, no_scores):
+    fields, checks = _reviewed(_card({hole: 5 for hole in range(1, 19)}, found={"gross": 90}))
+    assert fields["gross"] == 90 and _mismatches(checks) == []
 
 
 def test_placeholder_round_is_not_an_existing_score(league, monkeypatch):
