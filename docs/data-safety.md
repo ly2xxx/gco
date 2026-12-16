@@ -84,6 +84,11 @@ Read from the code on 2026-12-15 (main at 37a8bbe). Use these exactly.
   with `UPLOAD_PREVIEW_MESSAGE` on the page. `list_backups()` returns both kinds newest timestamp first,
   each with `"kind": "backup"|"upload"`; the Restore picker marks uploads ` · upload`.
   `_load_latest_backup()` still reads only `gco_backup_*`. Tests: `tests/test_startup_backup_restore.py`.
+- **Piece 3** (#185): `scorecard_workflow` `validate` replaces the reader's five counts with
+  `scorecard_score_type_counts(...)` when the card has all 18 pars and hole scores, and adds
+  `hole_total_mismatch` only with all 18 holes and a `gross`. `_review_form_values` on the League page
+  fills the five counts as one group: from the card if it has any non-blank count, else from the saved
+  round, a missing one 0. Tests: `tests/test_scorecard_workflow.py`, `tests/test_scorecard_review_ui.py`.
 - Test fact: a test that runs `pages/6_💾_API_Data.py` in `AppTest` must stub `streamlit.page_link`
   (its Lab link is relative to the app entrypoint) and set `GITHUB_TOKEN`/`GITHUB_REPO` secrets for the
   push section to render; see `api_data_page` in `tests/test_github_push_safety.py`.
