@@ -235,6 +235,63 @@ def test_placeholder_existing_score_is_ignored_and_defaults_used(review_page, mo
     assert _form(at, "venue", s) == ""
 
 
+# Data safety piece 3: the five counts prefill as one group, from the card if it has any, else the saved round.
+SAVED_COUNT_COLUMNS = ("Eagles", "Birdies", "Pars", "Bogeys", "Double_Bogeys")
+
+
+def _saved_round(counts, **extra):
+    return {"Gross_Score": 90, "Net_Score": 20, "Stableford": 30, **dict(zip(SAVED_COUNT_COLUMNS, counts)), **extra}
+
+
+def _picked(fields, label="Neo"):
+    return _review(players=[{"index": 0, "label": label, "hole_scores": {}, "fields": fields}])
+
+
+def _form_counts(at, suffix="s1_0"):
+    return [_form(at, key, suffix) for key in COUNTS]
+
+
+def test_review_form_prefills_picked_counts_as_a_group(review_page, monkeypatch):
+    _with_scores(monkeypatch, _saved_round([0, 0, 0, 18, 0]))
+    card = {"gross": 90, "birdies": None, "pars": 10, "double_bogeys_or_worse": 8}
+    at = review_page(workflow=_workflow(FakeStore([_submission()])), review=_picked(card))
+    assert not at.exception
+    assert _form_counts(at) == [0, 0, 10, 0, 8] and sum(_form_counts(at)) == 18
+
+
+def test_review_form_prefills_saved_counts_when_card_has_no_counts(review_page, monkeypatch):
+    _with_scores(monkeypatch, _saved_round([1, None, 3, 4, 5]))
+    at = review_page(workflow=_workflow(FakeStore([_submission()])), review=_picked({"gross": 41}))
+    assert not at.exception
+    assert _form_counts(at) == [1, 0, 3, 4, 5] and _form(at, "gross") == 41
+
+
+def test_review_form_defaults_counts_to_zero_when_neither_has_them(review_page):
+    # Trinity has no saved rounds (the real scores have Neo's Game 3).
+    at = review_page(workflow=_workflow(FakeStore([_submission(player="Trinity")])),
+                     review=_picked({"gross": 41}, label="Trinity"))
+    assert not at.exception
+    assert _form_counts(at) == [0, 0, 0, 0, 0]
+
+
+def test_review_form_picked_zero_count_still_uses_picked_group(review_page, monkeypatch):
+    _with_scores(monkeypatch, _saved_round([1, 2, 3, 4, 5]))
+    at = review_page(workflow=_workflow(FakeStore([_submission()])), review=_picked({"pars": 0}))
+    assert not at.exception
+    assert _form_counts(at) == [0, 0, 0, 0, 0]
+
+
+def test_review_form_non_count_fields_keep_field_by_field_order(review_page, monkeypatch):
+    saved = _saved_round([0, 0, 0, 18, 0], Venue="Old Course", Net_Score=33, Stableford=None, Gross_Score=80)
+    _with_scores(monkeypatch, saved)
+    at = review_page(workflow=_workflow(FakeStore([_submission()])),
+                     review=_picked({"date": "2026-06-21", "pars": 18}))
+    assert not at.exception
+    assert _form(at, "date") == date(2026, 6, 21) and _form(at, "venue") == "Old Course"
+    assert (_form(at, "net"), _form(at, "gross"), _form(at, "stableford")) == (33, 80, 36)
+    assert _form_counts(at) == [0, 0, 18, 0, 0]
+
+
 def test_no_image_still_renders_form_with_warnings(review_page):
     at = review_page(workflow=_workflow(FakeStore([_submission()])),
                      review=_review(checks=[{"type": "no_players", "message": "No players were read"}]))

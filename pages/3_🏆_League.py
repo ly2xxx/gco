@@ -491,12 +491,20 @@ def _review_existing_row(submission: Any) -> dict | None:
 
 
 def _review_form_values(submission: Any, picked: dict | None) -> dict[str, Any]:
-    """Prefill: the picked card column's fields, then the round's saved score, then Save's defaults."""
+    """Prefill: the picked card column's fields, then the round's saved score, then Save's defaults (counts as a group)."""
     read_fields = dict((picked or {}).get("fields") or {})
     existing = _review_existing_row(submission) or {}
+    # The five counts are one group: the card's when it has any count, else the saved round's; a missing one is 0.
+    count_keys = league_scorecard.COUNT_FIELD_KEYS
+    if any(not _blank(read_fields.get(key)) for key in count_keys):
+        counts = {key: read_fields.get(key) for key in count_keys}
+    else:
+        counts = {key: existing.get(REVIEW_SCORE_COLUMNS[key]) for key in count_keys}
     values: dict[str, Any] = {}
     for key in LEAGUE_SCORECARD_FIELD_KEYS:
-        if key in read_fields and not _blank(read_fields[key]):
+        if key in counts:
+            values[key] = 0 if _blank(counts[key]) else counts[key]
+        elif key in read_fields and not _blank(read_fields[key]):
             values[key] = read_fields[key]
         elif not _blank(existing.get(REVIEW_SCORE_COLUMNS[key])):
             values[key] = existing[REVIEW_SCORE_COLUMNS[key]]
