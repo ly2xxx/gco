@@ -382,11 +382,18 @@ def _validate_node(store: SubmissionStore) -> Callable[[GraphState], GraphState]
             checks.append({"type": "no_players", "message": "No players were read from the scorecard"})
         for player in players:
             fields = league_scorecard.scorecard_field_updates(player.get("found_fields") or {}, known_venues=known_venues)
+            hole_scores = league_scorecard.coerce_hole_scores(player.get("hole_scores") or {})
+            # A full card's own counts replace the reader's, as admin Save derives them.
+            derived = league_scorecard.scorecard_score_type_counts(
+                league_scorecard.coerce_par_values(read.get("pars") or {}), hole_scores)
+            if derived is not None:
+                for key in league_scorecard.COUNT_FIELD_KEYS:
+                    fields[key] = derived[key]
             player["fields"] = fields
-            hole_scores = player.get("hole_scores") or {}
-            if hole_scores:
-                holes_total = sum(int(value) for value in hole_scores.values())
-                gross = int(fields.get("gross") or 0)
+            all_holes = all(hole in hole_scores for hole in league_scorecard.HOLE_NUMBERS)
+            if all_holes and fields.get("gross") is not None:
+                holes_total = sum(hole_scores[hole] for hole in league_scorecard.HOLE_NUMBERS)
+                gross = int(fields["gross"])
                 if holes_total != gross:
                     checks.append({"type": "hole_total_mismatch", "player": player.get("label", ""),
                                    "holes": holes_total, "gross": gross})
