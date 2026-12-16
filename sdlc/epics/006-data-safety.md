@@ -1,12 +1,12 @@
 # Data safety: status
 
-Design: [`docs/data-safety.md`](../../docs/data-safety.md) · Base branch: `main` · State: in progress
+Design: [`docs/data-safety.md`](../../docs/data-safety.md) · Base branch: `main` · State: complete
 
 | Piece | Feature | Issue | Pull request | Status |
 | :-- | :-- | :-- | :-- | :-- |
 | 1: Safe GitHub saves | 029-data-safety-piece-1-safe-github | #171 | #175 (phases #172-#174) | merged |
 | 2: Startup restore never overwrites | 030-data-safety-piece-2-startup-restore | #177 | #180 (phases #178-#179) | merged |
-| 3: Review counts that add up | | | | planned |
+| 3: Review counts that add up | 031-data-safety-piece-3-review-counts | #182 | #185 (phases #183-#184) | merged |
 
 Status is one of: `planned`, `building` (the run has started), `in review` (the
 pipeline's pull request is open), `merged`.
@@ -25,7 +25,8 @@ pipeline's pull request is open), `merged`.
 
 ## Next
 
-Start piece 3.
+Nothing: all three pieces are merged. On main (`5f5c338`): `python -m pytest -q` 617 passed, 2 skipped;
+`behave` 17 scenarios passed.
 
 ## Deviations and follow-ups
 
@@ -47,3 +48,13 @@ Start piece 3.
   `YYYYMMDD_HHMMSS` stamp in its name. All 10 files in `backup/` on main match, and every writer creates that
   form, so nothing is hidden today. `upload_backup_name` uses the current time when `export_date` cannot be
   read (the page validates it first).
+- Piece 3: built as planned except where the code differed: the hole total is summed only once all 18
+  holes are present (the plan's sum would raise KeyError on 17); the mismatch entry's `holes` stays the
+  hole total, as before; the UI tests use the file's AppTest fixture (there is no page-module helper);
+  the count group is chosen before the existing int conversion; the design's `double_bogeys` is
+  `double_bogeys_or_worse`. Verify passed first time (617 passed, 2 skipped; behave 17 scenarios); CI green
+  on the push run (the bot-opened pull request's own CI run waits for approval, as on piece 2).
+- Follow-up (Ollama review, advisory): the card's count group is chosen by a non-blank count, not by key
+  presence, so a card whose only count is `None` uses the saved round. `scorecard_field_updates` never
+  emits `None` or an empty `gross`, so neither this nor its second concern (an empty-string `gross`) can
+  reach `validate` or the form from the reader.
