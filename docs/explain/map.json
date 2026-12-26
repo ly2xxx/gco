@@ -1,0 +1,305 @@
+{
+  "repo": "ly2xxx/gco",
+  "commit": "dd14b2a46c7848c807cf77744a0cfed3ad7b564b",
+  "focus": "",
+  "kind": "app",
+  "purpose": {
+    "text": "Tracks GCO 2026 golf scoring, announcements, and match management in a multi-page Streamlit dashboard.",
+    "for_whom": "GCO golf club players and admins",
+    "evidence": [
+      {
+        "path": "README.md",
+        "quote": "This repository tracks the scoring, announcements, and match management for the 2026 GCO Golf Season with a modern, multi-page Streamlit dashboard.",
+        "line": 3
+      }
+    ],
+    "support": "unclear"
+  },
+  "traveller": {
+    "name": "scorecard photo",
+    "look": "photo",
+    "evidence": [
+      {
+        "path": "scorecard_workflow.py",
+        "quote": "Scorecard approval: players submit a card, a LangGraph graph reads and checks it, an admin approves.",
+        "line": 1
+      }
+    ],
+    "support": "yes"
+  },
+  "parts": [
+    {
+      "id": "home",
+      "label": "Home dashboard",
+      "plain": "Shows latest club news, coming games, and links to each area.",
+      "dev": "Entrypoint page; loads announcements and events and links to dashboard pages.",
+      "look": "screen",
+      "path": "streamlit_app.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "streamlit_app.py",
+          "quote": "hero(st, \"⛳ GCO Golf Club Dashboard\", \"Welcome to the 2026 Season\", \"GCO 2026\")",
+          "line": 21
+        }
+      ],
+      "support": "unclear"
+    },
+    {
+      "id": "announce",
+      "label": "Announcements",
+      "plain": "Lists club notices and lets an admin post new ones.",
+      "dev": "Announcements page; pinned records, rulebook download, admin publish form, and save call.",
+      "look": "screen",
+      "path": "pages/1_📢_Announcements.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "pages/1_📢_Announcements.py",
+          "quote": "hero(st, \"📢 俱乐部公告\", \"Club Announcements\", \"GCO 2026\")",
+          "line": 32
+        }
+      ],
+      "support": "unclear"
+    },
+    {
+      "id": "events",
+      "label": "Events",
+      "plain": "Shows the golf calendar and coming games.",
+      "dev": "Events page linked from home; shows the club calendar and upcoming games.",
+      "look": "screen",
+      "path": "pages/2_📅_Events.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "streamlit_app.py",
+          "quote": "st.page_link(\"pages/2_📅_Events.py\", label=\"查看完整赛历 View full calendar →\", icon=\"📅\")",
+          "line": 66
+        }
+      ],
+      "support": "unclear"
+    },
+    {
+      "id": "league",
+      "label": "League",
+      "plain": "Shows player standings and takes score entries.",
+      "dev": "League page: standings, player stats, admin score form, scorecard tools, and AI summary imports.",
+      "look": "screen",
+      "path": "pages/3_🏆_League.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "pages/3_🏆_League.py",
+          "quote": "GCO 2026 – Individual League (联赛) standings and tournament leaderboards",
+          "line": 2
+        }
+      ],
+      "support": "unclear"
+    },
+    {
+      "id": "cup",
+      "label": "Cup",
+      "plain": "Shows the knockout draw and match results.",
+      "dev": "Individual Cup page; draw, bracket, rounds, and play-by dates.",
+      "look": "screen",
+      "path": "pages/4_🥊_Cup.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "pages/4_🥊_Cup.py",
+          "quote": "hero(st, \"🥊 个人杯赛\", \"Knockout Match Play Bracket\", \"GCO 2026\")",
+          "line": 16
+        }
+      ],
+      "support": "unclear"
+    },
+    {
+      "id": "outing",
+      "label": "Outing match",
+      "plain": "Shows the red-versus-black team match.",
+      "dev": "Team Outing page for the red-versus-black team match.",
+      "look": "screen",
+      "path": "pages/5_⛳_Outing.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "streamlit_app.py",
+          "quote": "红队🔴 vs 黑队⚫ 4场团体比洞/比分为荣誉而战",
+          "line": 100
+        }
+      ],
+      "support": "yes"
+    },
+    {
+      "id": "approve",
+      "label": "Scorecard approval",
+      "plain": "Lets players send a scorecard photo for an admin to approve.",
+      "dev": "LangGraph workflow reads and checks a submitted card, then waits for an admin decision.",
+      "look": "machine",
+      "path": "scorecard_workflow.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "scorecard_workflow.py",
+          "quote": "Scorecard approval: players submit a card, a LangGraph graph reads and checks it, an admin approves.",
+          "line": 1
+        }
+      ],
+      "support": "yes"
+    },
+    {
+      "id": "data",
+      "label": "Data store",
+      "plain": "Keeps the season data and backup copies.",
+      "dev": "Shared data definitions, load/save helpers, and timestamped backup files.",
+      "look": "shelf",
+      "path": "data.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "data.py",
+          "quote": "Save app state to backup folder with timestamp.",
+          "line": 32
+        }
+      ],
+      "support": "unclear"
+    }
+  ],
+  "links": [
+    {
+      "from": "league",
+      "to": "approve",
+      "what": "pending scorecard photo",
+      "evidence": [
+        {
+          "path": "scorecard_workflow.py",
+          "quote": "Store a player's card as a pending submission, then run the graph until it waits for an admin.",
+          "line": 129
+        }
+      ],
+      "support": "unclear"
+    }
+  ],
+  "journey": [
+    "league",
+    "approve"
+  ],
+  "decisions": [
+    {
+      "at": "approve",
+      "who": "person",
+      "question": "Approve or reject this scorecard?",
+      "yes": "Card becomes approved",
+      "no": "Card becomes rejected",
+      "evidence": [
+        {
+          "path": "scorecard_workflow.py",
+          "quote": "an admin approves.",
+          "line": 1
+        },
+        {
+          "path": "scorecard_workflow.py",
+          "quote": "STATUS_APPROVED = \"approved\"",
+          "line": 33
+        },
+        {
+          "path": "scorecard_workflow.py",
+          "quote": "STATUS_REJECTED = \"rejected\"",
+          "line": 34
+        }
+      ],
+      "support": "unclear"
+    }
+  ],
+  "start": {
+    "run": {
+      "text": "uv run streamlit run streamlit_app.py",
+      "evidence": [
+        {
+          "path": "README.md",
+          "quote": "uv run streamlit run streamlit_app.py",
+          "line": 30
+        }
+      ],
+      "support": "yes"
+    },
+    "test": {
+      "text": "uv run pytest test_streamlit_app.py -v",
+      "evidence": [
+        {
+          "path": "README.md",
+          "quote": "uv run pytest test_streamlit_app.py -v",
+          "line": 115
+        }
+      ],
+      "support": "yes"
+    },
+    "change_here": {
+      "text": "Add a new page link on the home dashboard in streamlit_app.py.",
+      "evidence": [
+        {
+          "path": "streamlit_app.py",
+          "quote": "st.page_link(\"pages/3_🏆_League.py\", label=\"进入联赛 Enter →\")",
+          "line": 83
+        }
+      ],
+      "support": "yes"
+    },
+    "rule": {
+      "text": "Lint and test the code with uv before merging.",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "quote": "uv run flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics --exclude=.venv",
+          "line": 35
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "quote": "uv run pytest test_streamlit_app.py -v --cov=data --cov-report=xml",
+          "line": 39
+        }
+      ],
+      "support": "unclear"
+    },
+    "read_first": [
+      "README.md",
+      "streamlit_app.py",
+      "pages/3_🏆_League.py"
+    ]
+  },
+  "words": [
+    {
+      "term": "scorecard",
+      "plain": "The paper or photo card where a player writes each hole's score."
+    },
+    {
+      "term": "league",
+      "plain": "The season-long individual competition with standings."
+    },
+    {
+      "term": "cup",
+      "plain": "A knockout tournament where winners move to the next round."
+    },
+    {
+      "term": "outing",
+      "plain": "A team match between the red and black teams."
+    },
+    {
+      "term": "Stableford",
+      "plain": "A points scoring system where better hole scores earn more points."
+    },
+    {
+      "term": "handicap",
+      "plain": "A number that adjusts scores to make players more equal."
+    },
+    {
+      "term": "LangGraph",
+      "plain": "A workflow tool that pauses for an admin decision."
+    },
+    {
+      "term": "checkpoint",
+      "plain": "Saved paused state of a workflow."
+    }
+  ],
+  "left_out": []
+}

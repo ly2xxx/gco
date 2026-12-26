@@ -1,0 +1,150 @@
+{
+  "film": "everyone",
+  "lines": [
+    {
+      "id": 1,
+      "scene": "door",
+      "who": "narrator",
+      "text": "This place keeps golf scores and matches for players and admins.",
+      "mood": "deadpan",
+      "from": [
+        "purpose"
+      ],
+      "joke": false
+    },
+    {
+      "id": 2,
+      "scene": "door",
+      "who": "narrator",
+      "text": "A scorecard photo comes in. It is the paper card where players write hole scores.",
+      "mood": "deadpan",
+      "from": [
+        "traveller"
+      ],
+      "joke": false
+    },
+    {
+      "id": 3,
+      "scene": "door",
+      "who": "traveller",
+      "text": "Great. I was in a drawer.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 4,
+      "scene": "belt:1",
+      "who": "narrator",
+      "text": "First, the league, the season-long individual competition with standings, takes scores. It passes a waiting photo.",
+      "mood": "deadpan",
+      "from": [
+        "part:league",
+        "link:league>approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 5,
+      "scene": "belt:1",
+      "who": "narrator",
+      "text": "Then players send it to a person.",
+      "mood": "deadpan",
+      "from": [
+        "part:approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 6,
+      "scene": "belt:1",
+      "who": "traveller",
+      "text": "A person? I wanted a machine.",
+      "mood": "shock",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 7,
+      "scene": "gate:1",
+      "who": "narrator",
+      "text": "A person decides. A yes makes the card approved and a no makes it rejected.",
+      "mood": "deadpan",
+      "from": [
+        "decision:1"
+      ],
+      "joke": false
+    },
+    {
+      "id": 8,
+      "scene": "gate:1",
+      "who": "traveller",
+      "text": "Reject? I lost a staring contest with a hole.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 9,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The home shows news and links.",
+      "mood": "deadpan",
+      "from": [
+        "part:home"
+      ],
+      "joke": false
+    },
+    {
+      "id": 10,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The notice board lists notices. An admin posts new ones.",
+      "mood": "deadpan",
+      "from": [
+        "part:announce"
+      ],
+      "joke": false
+    },
+    {
+      "id": 11,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The events room shows the calendar.",
+      "mood": "deadpan",
+      "from": [
+        "part:events"
+      ],
+      "joke": false
+    },
+    {
+      "id": 12,
+      "scene": "rooms",
+      "who": "traveller",
+      "text": "Plans? I avoid them.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 13,
+      "scene": "end",
+      "who": "narrator",
+      "text": "The photo comes out.",
+      "mood": "deadpan",
+      "from": [
+        "traveller"
+      ],
+      "joke": false
+    },
+    {
+      "id": 14,
+      "scene": "end",
+      "who": "traveller",
+      "text": "I made it look easy.",
+      "mood": "happy",
+      "from": [],
+      "joke": true
+    }
+  ]
+}

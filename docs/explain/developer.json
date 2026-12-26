@@ -1,0 +1,239 @@
+{
+  "film": "developer",
+  "lines": [
+    {
+      "id": 15,
+      "scene": "door",
+      "who": "narrator",
+      "text": "This place keeps golf scores, announcements, and matches for a club.",
+      "mood": "deadpan",
+      "from": [
+        "purpose"
+      ],
+      "joke": false
+    },
+    {
+      "id": 16,
+      "scene": "door",
+      "who": "narrator",
+      "text": "A scorecard photo comes in.",
+      "mood": "deadpan",
+      "from": [
+        "traveller"
+      ],
+      "joke": false
+    },
+    {
+      "id": 17,
+      "scene": "door",
+      "who": "traveller",
+      "text": "Paper cuts are my only fear.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 18,
+      "scene": "belt:1",
+      "who": "narrator",
+      "text": "First, the league takes score entries and hands scorecard approval a pending photo.",
+      "mood": "deadpan",
+      "from": [
+        "part:league",
+        "link:league>approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 19,
+      "scene": "belt:1",
+      "who": "narrator",
+      "text": "Then scorecard approval reads and checks the submitted card.",
+      "mood": "deadpan",
+      "from": [
+        "part:approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 20,
+      "scene": "belt:1",
+      "who": "traveller",
+      "text": "Handwriting is my specialty.",
+      "mood": "happy",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 21,
+      "scene": "gate:1",
+      "who": "narrator",
+      "text": "Only now the workflow waits for an admin decision.",
+      "mood": "deadpan",
+      "from": [
+        "part:approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 22,
+      "scene": "gate:1",
+      "who": "narrator",
+      "text": "An admin decides whether to approve or reject the card.",
+      "mood": "deadpan",
+      "from": [
+        "decision:1",
+        "part:approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 23,
+      "scene": "gate:1",
+      "who": "narrator",
+      "text": "A yes approves the card. A no rejects the card.",
+      "mood": "deadpan",
+      "from": [
+        "decision:1"
+      ],
+      "joke": false
+    },
+    {
+      "id": 24,
+      "scene": "gate:1",
+      "who": "traveller",
+      "text": "Yes or no? I always pick wrong.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 25,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The home room shows news, coming games, and links. The events room shows the golf calendar and coming games.",
+      "mood": "deadpan",
+      "from": [
+        "part:home",
+        "part:events"
+      ],
+      "joke": false
+    },
+    {
+      "id": 26,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The announcements room lists notices. An admin posts new ones.",
+      "mood": "deadpan",
+      "from": [
+        "part:announce"
+      ],
+      "joke": false
+    },
+    {
+      "id": 27,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The league room shows player stats and scorecard tools.",
+      "mood": "deadpan",
+      "from": [
+        "part:league"
+      ],
+      "joke": false
+    },
+    {
+      "id": 28,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The cup room shows the knockout draw and match results.",
+      "mood": "deadpan",
+      "from": [
+        "part:cup"
+      ],
+      "joke": false
+    },
+    {
+      "id": 29,
+      "scene": "rooms",
+      "who": "traveller",
+      "text": "Cup? I thought it was for drinking.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 30,
+      "scene": "desk",
+      "who": "narrator",
+      "text": "First, this command starts it. This command runs the tests.",
+      "mood": "deadpan",
+      "from": [
+        "start:run",
+        "start:test"
+      ],
+      "joke": false
+    },
+    {
+      "id": 31,
+      "scene": "desk",
+      "who": "narrator",
+      "text": "These files are read first.",
+      "mood": "deadpan",
+      "from": [
+        "start:read_first"
+      ],
+      "joke": false
+    },
+    {
+      "id": 32,
+      "scene": "desk",
+      "who": "narrator",
+      "text": "A typical change adds a page link on the home dashboard in this file.",
+      "mood": "deadpan",
+      "from": [
+        "start:change_here"
+      ],
+      "joke": false
+    },
+    {
+      "id": 33,
+      "scene": "desk",
+      "who": "narrator",
+      "text": "Before merging, lint and test the code.",
+      "mood": "deadpan",
+      "from": [
+        "start:rule"
+      ],
+      "joke": false
+    },
+    {
+      "id": 34,
+      "scene": "desk",
+      "who": "traveller",
+      "text": "My dog ate the tests.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 35,
+      "scene": "end",
+      "who": "narrator",
+      "text": "Only now the scorecard photo comes out.",
+      "mood": "deadpan",
+      "from": [
+        "traveller"
+      ],
+      "joke": false
+    },
+    {
+      "id": 36,
+      "scene": "end",
+      "who": "traveller",
+      "text": "Nobody saw that, right?",
+      "mood": "shock",
+      "from": [],
+      "joke": true
+    }
+  ]
+}
