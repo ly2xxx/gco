@@ -6,17 +6,11 @@ This repository tracks the scoring, announcements, and match management for the 
 
 **New here?** [Watch how gco works](docs/explain/gco-for-everyone.mp4) (1:19, with sound), or [read the guide](docs/explain/README.md), with a diagram and first-day steps for developers.
 
-## 🎯 Live Dashboard
-
-**📊 [Interactive Statistics Dashboard](http://localhost:8501)** - Run locally for full interactive experience
-
-**📈 [Google Sheets Data](https://docs.google.com/spreadsheets/d/1ZvtWd8zHMI0k2GQGMWhtFHl5xuDbciOW/htmlview)** - View raw data
-
 ## 🚀 Quick Start
 
 ### Prerequisites
 
-- Python 3.10 or higher
+- Python 3.11.5 or higher
 - [uv](https://github.com/astral-sh/uv) (Recommended package manager)
 
 ### Installation & Setup (Recommended with uv)
@@ -36,11 +30,9 @@ uv run streamlit run streamlit_app.py
 
 3. **Access the dashboard:**
    - Open your browser and navigate to `http://localhost:8501`
-   - The dashboard provides links to 📢 Announcements, 📅 Events, 🏆 League, 🥊 Cup, and 🤝 Team Match.
+   - The dashboard provides links to 📢 Announcements, 📅 Events, 🏆 League, 🥊 Cup, and ⛳ Outing Day.
 
-### Traditional Installation (pip)
-
-### Alternative Installation (with virtual environment)
+### Alternative Installation (pip and a virtual environment)
 
 ```bash
 # Create virtual environment
@@ -77,95 +69,57 @@ docker run --rm -p 8501:8501 \
 
 Open <http://localhost:8501>. Without `GITHUB_TOKEN` (and `GITHUB_REPO`), nothing is saved to GitHub; the container's data stays local to the container.
 
-## 📱 Dashboard Features
+## 📱 Pages
 
-### 🏠 Overview Page
+| Page | What it shows |
+| :-- | :-- |
+| 🏠 Home | The latest announcements, the next events, and links to the other pages |
+| 📢 Announcements | Club news, and the season rulebook to download |
+| 📅 Events | The season calendar, filtered by type |
+| 🏆 League | The Order of Merit, each round's results, a player deep-dive with charts and an AI season summary, and [scorecard submissions](#scorecard-submissions) |
+| 🥊 Cup | The knockout draw and bracket |
+| ⛳ Outing Day | Red against Black: line-ups, matches and points |
+| 💾 API Data (admins) | Export and import all data as JSON, GitHub sync, and restore from a backup |
+| 🧪 Scorecard Lab (admins) | Try the AI scorecard reader on one card; nothing is saved |
 
-- **League Statistics**: Total players, games, average scores
-- **Tournament Status**: Quick view of all tournament leaderboards
-- **Key Metrics**: Real-time statistics dashboard
+**Admins** open any page with `?admin=YOUR_TOKEN` in the address, where the token is `ADMIN_TOKEN` from the
+[settings](#settings). They can then post news, edit events, and record league, cup and outing results on the
+pages themselves.
 
-### 👤 Player Statistics
-
-- **Individual Performance**: Detailed stats for each player
-- **Performance Trends**: Interactive charts showing score progression
-- **Detailed Metrics**: Scoring statistics, consistency analysis
-- **Game History**: Complete record of all games played
-
-### 🏆 Tournament Analysis
-
-- **Tournament Leaderboards**: Rankings for each tournament
-- **Interactive Charts**: Visual analysis of tournament performance
-- **Comparative Analysis**: Top performers by tournament
-
-### ⚖️ Player Comparison
-
-- **Multi-Player Analysis**: Compare 2-6 players side by side
-- **Performance Metrics**: Average scores, birdies, consistency
-- **Visual Comparisons**: Interactive charts and tables
-
-### 📊 Live Data View
-
-- **Raw Data Access**: View and filter the complete dataset
-- **Export Functionality**: Download filtered data as CSV
-- **Real-time Updates**: Automatic refresh from Google Sheets
-
-### Automated Testing
-
-Run the comprehensive unit test suite:
+## 🧪 Testing
 
 ```bash
-# Run all unit tests using uv
-uv run pytest test_streamlit_app.py -v
-
-# Run with coverage report
-uv run pytest test_streamlit_app.py --cov=streamlit_app --cov-report=html
-```
-
-### BDD Integration Tests
-
-Run the behavior-driven integration tests using [behave](https://behave.readthedocs.io/):
-
-```bash
-# Run all BDD tests
+# The whole suite: unit tests, then the behave scenarios
+uv run python -m pytest -q
 uv run behave
 
-# Run tests with specific tags
-uv run behave --tags=@data       # Data loading tests
-uv run behave --tags=@backup     # Backup management tests
-uv run behave --tags=@validation # Data validation tests
+# One file of either kind
+uv run python -m pytest tests/test_scorecard_workflow.py -v
+uv run behave features/03_backup_management.feature
 ```
 
-### Test Coverage
-
-- ✅ Data loading and processing
-- ✅ Player statistics calculations
-- ✅ Tournament analysis functions
-- ✅ Data validation and edge cases
-- ✅ Integration workflows
+The unit tests are in `tests/` and `test_streamlit_app.py`, and the [behave](https://behave.readthedocs.io/)
+scenarios in `features/`. The Postgres tests are skipped unless `GCO_TEST_DB_URL` is set.
 
 ## 🏌️ League Information
 
-### Current Season Tournaments
+### Season 2026
 
-| Tournament                          | Period                  | Status      |
-| ----------------------------------- | ----------------------- | ----------- |
-| **提提卡卡杯 (Titicaca Cup)** | April 1 - May 31        | 🟢 Active   |
-| **暖男杯 (Warm Man Cup)**     | June 1 - July 31        | 🟡 Upcoming |
-| **凯尔特人杯 (Celtic Cup)**   | August 1 - September 15 | 🔴 Upcoming |
+- **League (2026个人联赛)**: 6 games between April 1 and September 30, 2026. The lowest total net score leads;
+  eagles, then birdies, break a tie.
+- **Cup (个人杯赛)**: knockout match play.
+- **Outing Days (对抗赛)**: 4 team matches, Red against Black.
 
-### Players (12 Total)
+### Players (13)
 
-- 刘北南 | Jacky | 赵鲲 | 杨子初
-- Neo | 徐峥 | 杨明 | 曹振波
-- 李扬 | 王文龙 | 曾诚 | Justin
+刘北南 | Jacky | 赵鲲 | 杨子初 | Neo | 徐峥 | 张纬 | 曹振波 | 李扬 | 王文龙 | 曾诚 | Justin | 杨明
+
+The players, the teams and the league's games are set at the top of `data.py`.
 
 ### Statistics Tracked
 
-- **Scoring**: Net scores (+/-), best/worst rounds
-- **Performance**: Birdies (B), Pars (P), Bogeys (BO), Double Bogeys (DB)
-- **Analysis**: Consistency, trends, rankings
-- **Competition**: Head-to-head matches, team results
+- **Scoring**: net, gross and Stableford for each round
+- **Holes**: eagles, birdies, pars, bogeys, and double bogeys or worse
 
 ## 🛠️ Technical Details
 
@@ -173,33 +127,44 @@ uv run behave --tags=@validation # Data validation tests
 
 ```
 gco/
-├── streamlit_app.py          # Main Dashboard Directory / Entrypoint
-├── pages/                    # Multi-page dashboard modules
+├── streamlit_app.py          # Home page and entry point
+├── pages/                    # The other pages
 │   ├── 1_📢_Announcements.py
 │   ├── 2_📅_Events.py
 │   ├── 3_🏆_League.py
 │   ├── 4_🥊_Cup.py
-│   └── 5_🤝_Team.py
-├── data/                     # Local JSON/CSV data storage
-├── pyproject.toml            # uv project configuration
-├── requirements.txt          # Shared dependencies
-├── .streamlit/
-│   └── config.toml           # Streamlit configuration
-└── README.md                 # This file
+│   ├── 5_⛳_Outing.py
+│   ├── 6_💾_API_Data.py       # Admins only
+│   └── 7_🧪_Scorecard_Lab.py  # Admins only
+├── data.py                   # All loading and saving
+├── auth.py                   # Admin access
+├── league_scorecard.py       # Reads a scorecard photo with AI
+├── scorecard_workflow.py     # Scorecard submission and approval
+├── ai_summary.py             # AI season summary
+├── llm_route.py              # Ollama Cloud, or a LiteLLM gateway
+├── theme.py                  # Look and shared page elements
+├── data/                     # Live data, created on first run (not in git)
+├── backup/                   # Dated copies of the data
+├── scorecard_images/         # Saved scorecard photos
+├── docs/                     # Guides and design documents
+├── tests/, features/         # Unit tests and behave scenarios
+├── pyproject.toml            # Dependencies for uv
+└── requirements.txt          # Dependencies for pip and the container
 ```
 
 ### Dependencies
 
-- **Streamlit**: Web application framework
-- **Pandas**: Data manipulation and analysis
-- **Plotly**: Interactive visualization
-- **NumPy**: Numerical computing
-- **Requests**: HTTP library for Google Sheets API
-- **Pytest**: Testing framework
+- **Streamlit**: the web app
+- **Pandas** and **Plotly**: tables and charts
+- **LangGraph** and **psycopg**: the scorecard approval workflow, kept in Postgres
+- **Pytest** and **behave**: tests
 
 ### Data Source
 
-The application automatically fetches data from the Google Sheets document and provides fallback sample data for development/testing purposes.
+Scores, events, announcements, the cup and the outing days are entered in the app and kept as files in `data/`.
+With `GITHUB_TOKEN` and `GITHUB_REPO` set, every save is also pushed to `gco_state.json` in that repository,
+with a dated copy in `backup/`. At startup, missing files are filled from GitHub, then from the newest backup;
+anything still missing shows built-in default data. See [docs/data-safety.md](docs/data-safety.md).
 
 ## Scorecard submissions
 
@@ -241,17 +206,31 @@ Supabase dashboard to bring it back.
 The `.streamlit/config.toml` file contains:
 
 - Custom theme colors (Golf green primary color)
-- Server settings for optimal performance
-- Browser configuration for security
+- Server settings (headless, cross-site protection)
+- Usage statistics turned off
 
-### Environment Variables (Optional)
+### Settings
+
+Put these in `.streamlit/secrets.toml`, or in the app's secrets on Streamlit Community Cloud. Never commit them.
+
+| Setting | What it is for |
+| :-- | :-- |
+| `ADMIN_TOKEN`, or a list `ADMIN_TOKENS` | Admin access. Without one, nobody is an admin. |
+| `[ADMIN_NAMES]` | A name for each token, shown beside the scores that admin saves (optional) |
+| `GITHUB_TOKEN`, `GITHUB_REPO` | Saving to GitHub; the token needs write access to the repository's contents |
+| `GITHUB_DATA_PATH` | The file to save to, `gco_state.json` by default |
+| `OLLAMA_API_KEY`, `OLLAMA_MODEL` | The AI season summary needs both; the scorecard reader uses the key and has a default model |
+
+Scorecard submissions have two settings of their own, described [above](#scorecard-submissions).
+
+### Port and address (optional)
 
 ```bash
-# Set custom port (default: 8501)
-export STREAMLIT_PORT=8080
+# Default port: 8501
+export STREAMLIT_SERVER_PORT=8080
 
-# Set server address (default: localhost)
-export STREAMLIT_ADDRESS=0.0.0.0
+# Listen on every network address
+export STREAMLIT_SERVER_ADDRESS=0.0.0.0
 ```
 
 ## 🚨 Troubleshooting
@@ -270,11 +249,8 @@ streamlit run streamlit_app.py --server.port 8502
 pip install --upgrade -r requirements.txt
 ```
 
-3. **Google Sheets access issues:**
-
-   - Check internet connection
-   - Verify Google Sheets URL is accessible
-   - Application will use sample data as fallback
+3. **Changes are gone after a restart:** without `GITHUB_TOKEN` and `GITHUB_REPO`, data is kept only where the app
+   runs. Admins see the state of the GitHub sync on the API Data page.
 4. **Performance issues:**
 
    - Clear browser cache
@@ -315,4 +291,4 @@ Inspired by [Shaws Bar Golf Club Email](https://sh1.sendinblue.com/an3yjhki9xpfe
 
 ---
 
-**GCO Golf Club 2026** | Made with ❤️ using Streamlit & uv | Last updated: March 2026
+**GCO Golf Club 2026** | Made with ❤️ using Streamlit & uv | Last updated: December 2026
