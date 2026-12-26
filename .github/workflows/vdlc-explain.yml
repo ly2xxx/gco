@@ -1,0 +1,68 @@
+# Caller for the VDLC Explain engine. Copy this file to .github/workflows/vdlc-explain.yml in any repository. The engine
+# (ly2xxx/.vdlc-films) does the work: a page and two short cartoon films on how this repository works.
+#
+# Start a guide: Run workflow, or an issue labelled "vdlc-explain". An empty issue is enough; it may say
+#   focus: src/server         only this folder
+#   for: everyone             one film: everyone or developer; both without it
+# It opens a pull request with the page in docs/explain, the words of the films, numbered, and stills. There, reply:
+#   /map the store is not a database    draw the map again, with this in mind
+#   /line 3 New words.        change line 3 (several rows in one reply are fine), or "/line 3 drop"
+#   /lines more jokes         write all the words again
+#   /film                     record the voices and make the films
+# Only an owner, a member or a collaborator is heard. Wait for the answer to one reply before the next.
+#
+# What is sent: the README, file names and parts of the code go to Ollama Cloud. Files that look like secrets are skipped and values that
+# look like keys are hidden; that catches the usual ones, not every one. A private repository is refused until its owner writes
+# private-ok: true below.
+#
+# Secret: OLLAMA_API_KEY.
+# Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests" must be on.
+# Each run reports this repository's name to the engine's author: https://github.com/ly2xxx/.vdlc-films/blob/main/LICENSING.md#usage-tracking
+name: VDLC Explain
+
+run-name: "Explain · ${{ github.event_name == 'workflow_dispatch' && (inputs.focus || 'the whole repository') || format('from #{0}', github.event.issue.number) }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      focus:
+        description: "Only this folder; empty for the whole repository"
+        default: ""
+        type: string
+      for:
+        description: "Whose film"
+        default: both
+        type: choice
+        options: [both, everyone, developer]
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  explain:
+    name: Explain
+    # an issue when it gets the label; a comment only on a pull request, only one of the replies, only from someone who may write here
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.label.name == 'vdlc-explain') ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       (startsWith(github.event.comment.body, '/map') || startsWith(github.event.comment.body, '/line') || startsWith(github.event.comment.body, '/film')) &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    concurrency:   # one at a time on a pull request
+      group: vdlc-explain-${{ github.event.comment && github.event.issue.number || 'start' }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: ly2xxx/.vdlc-films/.github/workflows/vdlc-github-explain.yml@main
+    with:
+      focus: ${{ inputs.focus || '' }}
+      for: ${{ inputs.for || 'both' }}
+      private-ok: false   # only the owner of a private repository changes this
+    secrets:
+      OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
