@@ -2,7 +2,9 @@
 
 This repository tracks the scoring, announcements, and match management for the 2026 GCO Golf Season with a modern, multi-page Streamlit dashboard.
 
-**New here?** [How gco works](docs/explain/README.md) explains the app and its parts, with a diagram and a first-day guide.
+[![A cartoon scorecard photo with a face stands in front of a house named gco](docs/explain/film.jpg)](docs/explain/gco-for-everyone.mp4)
+
+**New here?** [Watch how gco works](docs/explain/gco-for-everyone.mp4) (1:19, with sound), or [read the guide](docs/explain/README.md), with a diagram and first-day steps for developers.
 
 ## 🎯 Live Dashboard
 
