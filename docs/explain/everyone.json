@@ -1,0 +1,197 @@
+{
+  "film": "everyone",
+  "lines": [
+    {
+      "id": 1,
+      "scene": "door",
+      "who": "narrator",
+      "text": "A golf club plays a season, and one website keeps track.",
+      "mood": "deadpan",
+      "from": [
+        "purpose"
+      ],
+      "joke": false
+    },
+    {
+      "id": 2,
+      "scene": "door",
+      "who": "narrator",
+      "text": "Today, a scorecard photo comes in.",
+      "mood": "deadpan",
+      "from": [
+        "traveller"
+      ],
+      "joke": false
+    },
+    {
+      "id": 3,
+      "scene": "door",
+      "who": "traveller",
+      "text": "Don't zoom. I was in a back pocket.",
+      "mood": "shock",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 4,
+      "scene": "belt:1",
+      "who": "narrator",
+      "text": "Players hand in their card on the league page.",
+      "mood": "deadpan",
+      "from": [
+        "part:league"
+      ],
+      "joke": false
+    },
+    {
+      "id": 5,
+      "scene": "gate:1",
+      "who": "narrator",
+      "text": "Without the right code, no card gets in.",
+      "mood": "deadpan",
+      "from": [
+        "decision:1"
+      ],
+      "joke": false
+    },
+    {
+      "id": 6,
+      "scene": "gate:1",
+      "who": "traveller",
+      "text": "I told everybody the code. Sorry.",
+      "mood": "shock",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 7,
+      "scene": "belt:2",
+      "who": "narrator",
+      "text": "Then the card reader finds a score for every hole.",
+      "mood": "deadpan",
+      "from": [
+        "part:reader",
+        "link:league>reader"
+      ],
+      "joke": false
+    },
+    {
+      "id": 8,
+      "scene": "belt:2",
+      "who": "traveller",
+      "text": "That smudge was a birdie. I swear.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 9,
+      "scene": "belt:2",
+      "who": "narrator",
+      "text": "Next, the numbers are checked, and everything waits.",
+      "mood": "deadpan",
+      "from": [
+        "part:approve",
+        "link:reader>approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 10,
+      "scene": "gate:2",
+      "who": "narrator",
+      "text": "Now a person looks: the admin. A yes saves the score.",
+      "mood": "deadpan",
+      "from": [
+        "decision:2"
+      ],
+      "joke": false
+    },
+    {
+      "id": 11,
+      "scene": "gate:2",
+      "who": "narrator",
+      "text": "If not, the player hears why.",
+      "mood": "deadpan",
+      "from": [
+        "decision:2"
+      ],
+      "joke": false
+    },
+    {
+      "id": 12,
+      "scene": "gate:2",
+      "who": "traveller",
+      "text": "Tell them it was the wind.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 13,
+      "scene": "belt:3",
+      "who": "narrator",
+      "text": "The score goes into the season records, with a safe copy.",
+      "mood": "deadpan",
+      "from": [
+        "part:data",
+        "link:approve>data"
+      ],
+      "joke": false
+    },
+    {
+      "id": 14,
+      "scene": "talk:1",
+      "who": "narrator",
+      "text": "The card reader has help: an AI service outside the club.",
+      "mood": "deadpan",
+      "from": [
+        "part:ollama",
+        "link:reader>ollama"
+      ],
+      "joke": false
+    },
+    {
+      "id": 15,
+      "scene": "talk:1",
+      "who": "traveller",
+      "text": "It called my handwriting abstract.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 16,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "Next door: club news, the knockout cup, and red against black.",
+      "mood": "deadpan",
+      "from": [
+        "part:home",
+        "part:cup",
+        "part:outing"
+      ],
+      "joke": false
+    },
+    {
+      "id": 17,
+      "scene": "end",
+      "who": "narrator",
+      "text": "And the league table is up to date.",
+      "mood": "deadpan",
+      "from": [
+        "purpose"
+      ],
+      "joke": false
+    },
+    {
+      "id": 18,
+      "scene": "end",
+      "who": "traveller",
+      "text": "Am I winning? I'm only a photo.",
+      "mood": "happy",
+      "from": [],
+      "joke": true
+    }
+  ]
+}

@@ -1,0 +1,294 @@
+{
+  "film": "developer",
+  "lines": [
+    {
+      "id": 19,
+      "scene": "door",
+      "who": "narrator",
+      "text": "This website runs a golf club's season. Follow one scorecard photo.",
+      "mood": "deadpan",
+      "from": [
+        "purpose",
+        "traveller"
+      ],
+      "joke": false
+    },
+    {
+      "id": 20,
+      "scene": "door",
+      "who": "traveller",
+      "text": "Finally, somebody follows me.",
+      "mood": "happy",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 21,
+      "scene": "belt:1",
+      "who": "narrator",
+      "text": "A player hands it in on the league page.",
+      "mood": "deadpan",
+      "from": [
+        "part:league"
+      ],
+      "joke": false
+    },
+    {
+      "id": 22,
+      "scene": "gate:1",
+      "who": "narrator",
+      "text": "But first, the league code. If it's wrong, nothing gets in.",
+      "mood": "deadpan",
+      "from": [
+        "decision:1"
+      ],
+      "joke": false
+    },
+    {
+      "id": 23,
+      "scene": "gate:1",
+      "who": "traveller",
+      "text": "Can I have a hint? No? Rude.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 24,
+      "scene": "belt:2",
+      "who": "narrator",
+      "text": "Then the card reader turns the photo into scores, hole by hole.",
+      "mood": "deadpan",
+      "from": [
+        "part:reader",
+        "link:league>reader"
+      ],
+      "joke": false
+    },
+    {
+      "id": 25,
+      "scene": "belt:2",
+      "who": "narrator",
+      "text": "The approval workflow checks them, and pauses. Postgres remembers where.",
+      "mood": "deadpan",
+      "from": [
+        "part:approve",
+        "link:reader>approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 26,
+      "scene": "belt:2",
+      "who": "traveller",
+      "text": "I paused once. Under a car seat.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 27,
+      "scene": "belt:2",
+      "who": "narrator",
+      "text": "All this is off until a database and a league code are set.",
+      "mood": "deadpan",
+      "from": [
+        "part:approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 28,
+      "scene": "gate:2",
+      "who": "narrator",
+      "text": "An admin approves, and the score is saved. Or rejects, and says why.",
+      "mood": "deadpan",
+      "from": [
+        "decision:2"
+      ],
+      "joke": false
+    },
+    {
+      "id": 29,
+      "scene": "gate:2",
+      "who": "narrator",
+      "text": "If saving fails, the card stays pending.",
+      "mood": "deadpan",
+      "from": [
+        "part:approve"
+      ],
+      "joke": false
+    },
+    {
+      "id": 30,
+      "scene": "gate:2",
+      "who": "traveller",
+      "text": "Take your time. I'm laminated.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 31,
+      "scene": "belt:3",
+      "who": "narrator",
+      "text": "The score becomes one row in a file.",
+      "mood": "deadpan",
+      "from": [
+        "part:data",
+        "link:approve>data"
+      ],
+      "joke": false
+    },
+    {
+      "id": 32,
+      "scene": "belt:3",
+      "who": "narrator",
+      "text": "With a token set, the whole season is then pushed to GitHub.",
+      "mood": "deadpan",
+      "from": [
+        "part:data"
+      ],
+      "joke": false
+    },
+    {
+      "id": 33,
+      "scene": "talk:1",
+      "who": "narrator",
+      "text": "The reading itself happens outside, at Ollama Cloud.",
+      "mood": "deadpan",
+      "from": [
+        "part:ollama",
+        "link:reader>ollama"
+      ],
+      "joke": false
+    },
+    {
+      "id": 34,
+      "scene": "talk:1",
+      "who": "traveller",
+      "text": "They stared at me for ages.",
+      "mood": "shock",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 35,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The home page shows the latest news and next dates.",
+      "mood": "deadpan",
+      "from": [
+        "part:home"
+      ],
+      "joke": false
+    },
+    {
+      "id": 36,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The cup and the outing days have a page each.",
+      "mood": "deadpan",
+      "from": [
+        "part:cup",
+        "part:outing"
+      ],
+      "joke": false
+    },
+    {
+      "id": 37,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "The league page can also write a season summary with AI.",
+      "mood": "deadpan",
+      "from": [
+        "part:league"
+      ],
+      "joke": false
+    },
+    {
+      "id": 38,
+      "scene": "rooms",
+      "who": "traveller",
+      "text": "Mine would be short. Paper, pocket, fame.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 39,
+      "scene": "desk",
+      "who": "narrator",
+      "text": "This command starts it, and this one runs the tests.",
+      "mood": "deadpan",
+      "from": [
+        "start:run",
+        "start:test"
+      ],
+      "joke": false
+    },
+    {
+      "id": 40,
+      "scene": "desk",
+      "who": "narrator",
+      "text": "Read these three files first.",
+      "mood": "deadpan",
+      "from": [
+        "start:read_first"
+      ],
+      "joke": false
+    },
+    {
+      "id": 41,
+      "scene": "desk",
+      "who": "narrator",
+      "text": "A new player goes into the list in this file.",
+      "mood": "deadpan",
+      "from": [
+        "start:change_here"
+      ],
+      "joke": false
+    },
+    {
+      "id": 42,
+      "scene": "desk",
+      "who": "narrator",
+      "text": "One rule: only the data file saves. Pages never do.",
+      "mood": "deadpan",
+      "from": [
+        "start:rule"
+      ],
+      "joke": false
+    },
+    {
+      "id": 43,
+      "scene": "desk",
+      "who": "traveller",
+      "text": "I can't write either.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 44,
+      "scene": "end",
+      "who": "narrator",
+      "text": "The photo has arrived. The league table has a new score.",
+      "mood": "deadpan",
+      "from": [
+        "purpose",
+        "traveller"
+      ],
+      "joke": false
+    },
+    {
+      "id": 45,
+      "scene": "end",
+      "who": "traveller",
+      "text": "Frame me.",
+      "mood": "happy",
+      "from": [],
+      "joke": true
+    }
+  ]
+}
