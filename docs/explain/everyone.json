@@ -5,7 +5,7 @@
       "id": 1,
       "scene": "door",
       "who": "narrator",
-      "text": "This place keeps golf scores and matches for players and admins.",
+      "text": "A golf club plays a season, and one website keeps track.",
       "mood": "deadpan",
       "from": [
         "purpose"
@@ -16,7 +16,7 @@
       "id": 2,
       "scene": "door",
       "who": "narrator",
-      "text": "A scorecard photo comes in. It is the paper card where players write hole scores.",
+      "text": "Today, a scorecard photo comes in.",
       "mood": "deadpan",
       "from": [
         "traveller"
@@ -27,8 +27,8 @@
       "id": 3,
       "scene": "door",
       "who": "traveller",
-      "text": "Great. I was in a drawer.",
-      "mood": "deadpan",
+      "text": "Don't zoom. I was in a back pocket.",
+      "mood": "shock",
       "from": [],
       "joke": true
     },
@@ -36,39 +36,18 @@
       "id": 4,
       "scene": "belt:1",
       "who": "narrator",
-      "text": "First, the league, the season-long individual competition with standings, takes scores. It passes a waiting photo.",
+      "text": "Players hand in their card on the league page.",
       "mood": "deadpan",
       "from": [
-        "part:league",
-        "link:league>approve"
+        "part:league"
       ],
       "joke": false
     },
     {
       "id": 5,
-      "scene": "belt:1",
-      "who": "narrator",
-      "text": "Then players send it to a person.",
-      "mood": "deadpan",
-      "from": [
-        "part:approve"
-      ],
-      "joke": false
-    },
-    {
-      "id": 6,
-      "scene": "belt:1",
-      "who": "traveller",
-      "text": "A person? I wanted a machine.",
-      "mood": "shock",
-      "from": [],
-      "joke": true
-    },
-    {
-      "id": 7,
       "scene": "gate:1",
       "who": "narrator",
-      "text": "A person decides. A yes makes the card approved and a no makes it rejected.",
+      "text": "Without the right code, no card gets in.",
       "mood": "deadpan",
       "from": [
         "decision:1"
@@ -76,72 +55,140 @@
       "joke": false
     },
     {
-      "id": 8,
+      "id": 6,
       "scene": "gate:1",
       "who": "traveller",
-      "text": "Reject? I lost a staring contest with a hole.",
+      "text": "I told everybody the code. Sorry.",
+      "mood": "shock",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 7,
+      "scene": "belt:2",
+      "who": "narrator",
+      "text": "Then the card reader finds a score for every hole.",
+      "mood": "deadpan",
+      "from": [
+        "part:reader",
+        "link:league>reader"
+      ],
+      "joke": false
+    },
+    {
+      "id": 8,
+      "scene": "belt:2",
+      "who": "traveller",
+      "text": "That smudge was a birdie. I swear.",
       "mood": "deadpan",
       "from": [],
       "joke": true
     },
     {
       "id": 9,
-      "scene": "rooms",
+      "scene": "belt:2",
       "who": "narrator",
-      "text": "The home shows news and links.",
+      "text": "Next, the numbers are checked, and everything waits.",
       "mood": "deadpan",
       "from": [
-        "part:home"
+        "part:approve",
+        "link:reader>approve"
       ],
       "joke": false
     },
     {
       "id": 10,
-      "scene": "rooms",
+      "scene": "gate:2",
       "who": "narrator",
-      "text": "The notice board lists notices. An admin posts new ones.",
+      "text": "Now a person looks: the admin. A yes saves the score.",
       "mood": "deadpan",
       "from": [
-        "part:announce"
+        "decision:2"
       ],
       "joke": false
     },
     {
       "id": 11,
-      "scene": "rooms",
+      "scene": "gate:2",
       "who": "narrator",
-      "text": "The events room shows the calendar.",
+      "text": "If not, the player hears why.",
       "mood": "deadpan",
       "from": [
-        "part:events"
+        "decision:2"
       ],
       "joke": false
     },
     {
       "id": 12,
-      "scene": "rooms",
+      "scene": "gate:2",
       "who": "traveller",
-      "text": "Plans? I avoid them.",
+      "text": "Tell them it was the wind.",
       "mood": "deadpan",
       "from": [],
       "joke": true
     },
     {
       "id": 13,
-      "scene": "end",
+      "scene": "belt:3",
       "who": "narrator",
-      "text": "The photo comes out.",
+      "text": "The score goes into the season records, with a safe copy.",
       "mood": "deadpan",
       "from": [
-        "traveller"
+        "part:data",
+        "link:approve>data"
       ],
       "joke": false
     },
     {
       "id": 14,
+      "scene": "talk:1",
+      "who": "narrator",
+      "text": "The card reader has help: an AI service outside the club.",
+      "mood": "deadpan",
+      "from": [
+        "part:ollama",
+        "link:reader>ollama"
+      ],
+      "joke": false
+    },
+    {
+      "id": 15,
+      "scene": "talk:1",
+      "who": "traveller",
+      "text": "It called my handwriting abstract.",
+      "mood": "deadpan",
+      "from": [],
+      "joke": true
+    },
+    {
+      "id": 16,
+      "scene": "rooms",
+      "who": "narrator",
+      "text": "Next door: club news, the knockout cup, and red against black.",
+      "mood": "deadpan",
+      "from": [
+        "part:home",
+        "part:cup",
+        "part:outing"
+      ],
+      "joke": false
+    },
+    {
+      "id": 17,
+      "scene": "end",
+      "who": "narrator",
+      "text": "And the league table is up to date.",
+      "mood": "deadpan",
+      "from": [
+        "purpose"
+      ],
+      "joke": false
+    },
+    {
+      "id": 18,
       "scene": "end",
       "who": "traveller",
-      "text": "I made it look easy.",
+      "text": "Am I winning? I'm only a photo.",
       "mood": "happy",
       "from": [],
       "joke": true

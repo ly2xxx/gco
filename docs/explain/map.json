@@ -4,16 +4,21 @@
   "focus": "",
   "kind": "app",
   "purpose": {
-    "text": "Tracks GCO 2026 golf scoring, announcements, and match management in a multi-page Streamlit dashboard.",
+    "text": "Runs the GCO golf club's 2026 season on one website: news, dates, the league table, the cup and the team days.",
     "for_whom": "GCO golf club players and admins",
     "evidence": [
       {
         "path": "README.md",
         "quote": "This repository tracks the scoring, announcements, and match management for the 2026 GCO Golf Season with a modern, multi-page Streamlit dashboard.",
         "line": 3
+      },
+      {
+        "path": "pages/3_🏆_League.py",
+        "quote": "GCO 2026 – Individual League (联赛) standings and tournament leaderboards",
+        "line": 2
       }
     ],
-    "support": "unclear"
+    "support": "yes"
   },
   "traveller": {
     "name": "scorecard photo",
@@ -30,77 +35,31 @@
   "parts": [
     {
       "id": "home",
-      "label": "Home dashboard",
-      "plain": "Shows latest club news, coming games, and links to each area.",
-      "dev": "Entrypoint page; loads announcements and events and links to dashboard pages.",
+      "label": "Home page",
+      "plain": "Shows the latest club news and the next dates.",
+      "dev": "Entry point: latest announcements, next events and links; the full lists are in pages/1 Announcements and pages/2 Events.",
       "look": "screen",
       "path": "streamlit_app.py",
       "outside": false,
       "evidence": [
         {
           "path": "streamlit_app.py",
-          "quote": "hero(st, \"⛳ GCO Golf Club Dashboard\", \"Welcome to the 2026 Season\", \"GCO 2026\")",
-          "line": 21
-        }
-      ],
-      "support": "unclear"
-    },
-    {
-      "id": "announce",
-      "label": "Announcements",
-      "plain": "Lists club notices and lets an admin post new ones.",
-      "dev": "Announcements page; pinned records, rulebook download, admin publish form, and save call.",
-      "look": "screen",
-      "path": "pages/1_📢_Announcements.py",
-      "outside": false,
-      "evidence": [
-        {
-          "path": "pages/1_📢_Announcements.py",
-          "quote": "hero(st, \"📢 俱乐部公告\", \"Club Announcements\", \"GCO 2026\")",
-          "line": 32
-        }
-      ],
-      "support": "unclear"
-    },
-    {
-      "id": "events",
-      "label": "Events",
-      "plain": "Shows the golf calendar and coming games.",
-      "dev": "Events page linked from home; shows the club calendar and upcoming games.",
-      "look": "screen",
-      "path": "pages/2_📅_Events.py",
-      "outside": false,
-      "evidence": [
+          "quote": "section(st, \"🔔\", \"最新动态 Latest\")",
+          "line": 27
+        },
         {
           "path": "streamlit_app.py",
-          "quote": "st.page_link(\"pages/2_📅_Events.py\", label=\"查看完整赛历 View full calendar →\", icon=\"📅\")",
-          "line": 66
+          "quote": "section(st, \"⏰\", \"近期赛事 Upcoming\")",
+          "line": 57
         }
       ],
-      "support": "unclear"
-    },
-    {
-      "id": "league",
-      "label": "League",
-      "plain": "Shows player standings and takes score entries.",
-      "dev": "League page: standings, player stats, admin score form, scorecard tools, and AI summary imports.",
-      "look": "screen",
-      "path": "pages/3_🏆_League.py",
-      "outside": false,
-      "evidence": [
-        {
-          "path": "pages/3_🏆_League.py",
-          "quote": "GCO 2026 – Individual League (联赛) standings and tournament leaderboards",
-          "line": 2
-        }
-      ],
-      "support": "unclear"
+      "support": "yes"
     },
     {
       "id": "cup",
       "label": "Cup",
-      "plain": "Shows the knockout draw and match results.",
-      "dev": "Individual Cup page; draw, bracket, rounds, and play-by dates.",
+      "plain": "Shows who plays whom in the knockout cup, and who won.",
+      "dev": "Knockout draw, bracket and play-by dates; admins enter the results.",
       "look": "screen",
       "path": "pages/4_🥊_Cup.py",
       "outside": false,
@@ -111,21 +70,87 @@
           "line": 16
         }
       ],
-      "support": "unclear"
+      "support": "yes"
     },
     {
       "id": "outing",
-      "label": "Outing match",
-      "plain": "Shows the red-versus-black team match.",
-      "dev": "Team Outing page for the red-versus-black team match.",
+      "label": "Outing days",
+      "plain": "Keeps the points of the red team against the black team.",
+      "dev": "Red against Black: match results, points and the winning threshold; admins enter them.",
       "look": "screen",
       "path": "pages/5_⛳_Outing.py",
       "outside": false,
       "evidence": [
         {
-          "path": "streamlit_app.py",
-          "quote": "红队🔴 vs 黑队⚫ 4场团体比洞/比分为荣誉而战",
-          "line": 100
+          "path": "pages/5_⛳_Outing.py",
+          "quote": "hero(st, \"⛳ Outing Day 对抗赛\", \"Red vs Black Team Outings\", \"GCO 2026\")",
+          "line": 13
+        }
+      ],
+      "support": "yes"
+    },
+    {
+      "id": "league",
+      "label": "League page",
+      "plain": "Players hand in their card here, and everybody sees the league table.",
+      "dev": "Standings, player details, an AI season summary, card submission, and the admins' score form and pending cards.",
+      "look": "screen",
+      "path": "pages/3_🏆_League.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "pages/3_🏆_League.py",
+          "quote": "section(st, \"📤\", \"提交记分卡 Submit your scorecard\")",
+          "line": 639
+        },
+        {
+          "path": "pages/3_🏆_League.py",
+          "quote": "section(st, \"📊\", \"积分榜 Order of Merit\")",
+          "line": 210
+        },
+        {
+          "path": "pages/3_🏆_League.py",
+          "quote": "summary = render_season_summary(player_name, season_rounds)",
+          "line": 357
+        }
+      ],
+      "support": "yes"
+    },
+    {
+      "id": "data",
+      "label": "Season records",
+      "plain": "Keeps scores, dates and news, and sends a copy to GitHub for safety.",
+      "dev": "All saving and loading: files in data/ first, then a background push of the whole state to GitHub, if a token is set.",
+      "look": "shelf",
+      "path": "data.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "data.py",
+          "quote": "df.to_csv(SCORES_FILE, index=False)",
+          "line": 1481
+        },
+        {
+          "path": "data.py",
+          "quote": "\"\"\"Push the live state to GitHub now: 'ok', 'failed', 'disabled' or 'blocked'.",
+          "line": 1730
+        }
+      ],
+      "support": "yes"
+    },
+    {
+      "id": "reader",
+      "label": "Card reader",
+      "plain": "Turns the photo of a card into a score for every hole.",
+      "dev": "Sends the photo to the AI model and checks its reply: players, hole scores, pars and totals.",
+      "look": "machine",
+      "path": "league_scorecard.py",
+      "outside": false,
+      "evidence": [
+        {
+          "path": "league_scorecard.py",
+          "quote": "\"\"\"Read every player from one league scorecard image. Never raises.\"\"\"",
+          "line": 951
         }
       ],
       "support": "yes"
@@ -133,9 +158,9 @@
     {
       "id": "approve",
       "label": "Scorecard approval",
-      "plain": "Lets players send a scorecard photo for an admin to approve.",
-      "dev": "LangGraph workflow reads and checks a submitted card, then waits for an admin decision.",
-      "look": "machine",
+      "plain": "Checks the numbers, then waits until an admin has looked.",
+      "dev": "LangGraph workflow, paused in Postgres; off unless a database URL and a league code are set. A failed save leaves the card pending.",
+      "look": "desk",
       "path": "scorecard_workflow.py",
       "outside": false,
       "evidence": [
@@ -143,72 +168,161 @@
           "path": "scorecard_workflow.py",
           "quote": "Scorecard approval: players submit a card, a LangGraph graph reads and checks it, an admin approves.",
           "line": 1
+        },
+        {
+          "path": "scorecard_workflow.py",
+          "quote": "Off unless both settings GCO_CHECKPOINT_DB_URL and LEAGUE_UPLOAD_CODE are set (docs/scorecard-approval.md).",
+          "line": 3
+        },
+        {
+          "path": "scorecard_workflow.py",
+          "quote": "return \"failed\"  # the submission stays pending; the admin can try again",
+          "line": 516
         }
       ],
       "support": "yes"
     },
     {
-      "id": "data",
-      "label": "Data store",
-      "plain": "Keeps the season data and backup copies.",
-      "dev": "Shared data definitions, load/save helpers, and timestamped backup files.",
-      "look": "shelf",
-      "path": "data.py",
-      "outside": false,
+      "id": "ollama",
+      "label": "Ollama Cloud",
+      "plain": "An AI service that looks at the photo and writes down the numbers.",
+      "dev": "The vision model behind the card reader; a LiteLLM gateway can stand in for it.",
+      "look": "cloud",
+      "path": "",
+      "outside": true,
       "evidence": [
         {
-          "path": "data.py",
-          "quote": "Save app state to backup folder with timestamp.",
-          "line": 32
+          "path": "league_scorecard.py",
+          "quote": "OLLAMA_GENERATE_URL = \"https://ollama.com/api/generate\"",
+          "line": 520
+        },
+        {
+          "path": "llm_route.py",
+          "quote": "\"\"\"Which way gco reaches its LLM: Ollama Cloud directly, or a LiteLLM gateway in the same cluster.",
+          "line": 1
         }
       ],
-      "support": "unclear"
+      "support": "yes"
     }
   ],
   "links": [
     {
       "from": "league",
+      "to": "reader",
+      "what": "the card photo",
+      "evidence": [
+        {
+          "path": "pages/3_🏆_League.py",
+          "quote": "with st.spinner(\"正在识别记分卡… Reading the scorecard…\"):",
+          "line": 663
+        }
+      ],
+      "support": "yes"
+    },
+    {
+      "from": "reader",
       "to": "approve",
-      "what": "pending scorecard photo",
+      "what": "the scores it read",
       "evidence": [
         {
           "path": "scorecard_workflow.py",
-          "quote": "Store a player's card as a pending submission, then run the graph until it waits for an admin.",
-          "line": 129
+          "quote": "result = _result_to_dict(read(image, submission.mime_type))",
+          "line": 345
         }
       ],
-      "support": "unclear"
+      "support": "yes"
+    },
+    {
+      "from": "approve",
+      "to": "data",
+      "what": "the approved score, as one row",
+      "evidence": [
+        {
+          "path": "scorecard_workflow.py",
+          "quote": "data.save_scores(updated)",
+          "line": 293
+        },
+        {
+          "path": "scorecard_workflow.py",
+          "quote": "updated = upsert_score(scores, score_row(submission, fields, admin))",
+          "line": 292
+        }
+      ],
+      "support": "yes"
+    },
+    {
+      "from": "data",
+      "to": "league",
+      "what": "the scores for the table",
+      "evidence": [
+        {
+          "path": "pages/3_🏆_League.py",
+          "quote": "df = load_scores()",
+          "line": 204
+        }
+      ],
+      "support": "yes"
+    },
+    {
+      "from": "reader",
+      "to": "ollama",
+      "what": "the photo and a question",
+      "evidence": [
+        {
+          "path": "league_scorecard.py",
+          "quote": "OLLAMA_GENERATE_URL = \"https://ollama.com/api/generate\"",
+          "line": 520
+        }
+      ],
+      "support": "yes"
     }
   ],
   "journey": [
     "league",
-    "approve"
+    "reader",
+    "approve",
+    "data"
   ],
   "decisions": [
     {
+      "at": "league",
+      "who": "code",
+      "question": "Is the league code right?",
+      "yes": "The player can hand in a card",
+      "no": "No card can be handed in",
+      "evidence": [
+        {
+          "path": "pages/3_🏆_League.py",
+          "quote": "if scorecard_workflow.upload_code_matches(code):",
+          "line": 643
+        },
+        {
+          "path": "pages/3_🏆_League.py",
+          "quote": "st.error(\"❌ 联赛代码不正确 The league code is incorrect.\")",
+          "line": 647
+        }
+      ],
+      "support": "yes"
+    },
+    {
       "at": "approve",
       "who": "person",
-      "question": "Approve or reject this scorecard?",
-      "yes": "Card becomes approved",
-      "no": "Card becomes rejected",
+      "question": "Does the admin approve this card?",
+      "yes": "The score is saved",
+      "no": "The player sees the reason",
       "evidence": [
         {
           "path": "scorecard_workflow.py",
-          "quote": "an admin approves.",
-          "line": 1
+          "quote": "write(submission, decision.get(\"fields\") or {}, store.image(submission.id) or b\"\", decision.get(\"admin\", \"\"))",
+          "line": 421
         },
         {
-          "path": "scorecard_workflow.py",
-          "quote": "STATUS_APPROVED = \"approved\"",
-          "line": 33
-        },
-        {
-          "path": "scorecard_workflow.py",
-          "quote": "STATUS_REJECTED = \"rejected\"",
-          "line": 34
+          "path": "pages/3_🏆_League.py",
+          "quote": "\"rejected\": (\"success\", \"❌ 已拒绝 Rejected — the player will see your reason.\"),",
+          "line": 550
         }
       ],
-      "support": "unclear"
+      "support": "yes"
     }
   ],
   "start": {
@@ -224,81 +338,87 @@
       "support": "yes"
     },
     "test": {
-      "text": "uv run pytest test_streamlit_app.py -v",
+      "text": "uv run python -m pytest -q && uv run behave",
       "evidence": [
         {
+          "path": "docs/data-safety.md",
+          "quote": "(`python -m pytest -q && behave --format progress`) must still pass.",
+          "line": 25
+        },
+        {
           "path": "README.md",
-          "quote": "uv run pytest test_streamlit_app.py -v",
-          "line": 115
+          "quote": "uv run behave",
+          "line": 127
         }
       ],
       "support": "yes"
     },
     "change_here": {
-      "text": "Add a new page link on the home dashboard in streamlit_app.py.",
+      "text": "A new player or another league game: the lists PLAYERS and LEAGUE_TOURNAMENTS in data.py.",
       "evidence": [
         {
-          "path": "streamlit_app.py",
-          "quote": "st.page_link(\"pages/3_🏆_League.py\", label=\"进入联赛 Enter →\")",
-          "line": 83
+          "path": "data.py",
+          "quote": "PLAYERS: list[str] = [",
+          "line": 288
+        },
+        {
+          "path": "data.py",
+          "quote": "LEAGUE_TOURNAMENTS: dict[str, dict] = {",
+          "line": 298
         }
       ],
       "support": "yes"
     },
     "rule": {
-      "text": "Lint and test the code with uv before merging.",
+      "text": "Only data.py saves: pages call its functions and never write the files themselves.",
       "evidence": [
         {
-          "path": ".github/workflows/ci.yml",
-          "quote": "uv run flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics --exclude=.venv",
-          "line": 35
+          "path": "docs/data-safety.md",
+          "quote": "- **Where the code goes**: `data.py` holds all persistence (data/ files, backup/, GitHub). Pages call",
+          "line": 12
         },
         {
-          "path": ".github/workflows/ci.yml",
-          "quote": "uv run pytest test_streamlit_app.py -v --cov=data --cov-report=xml",
-          "line": 39
+          "path": "docs/data-safety.md",
+          "quote": "`data` functions; they never call `urllib` or write data/ files themselves. Keep every public name",
+          "line": 13
         }
       ],
-      "support": "unclear"
+      "support": "yes"
     },
     "read_first": [
-      "README.md",
-      "streamlit_app.py",
-      "pages/3_🏆_League.py"
+      "docs/scorecard-approval.md",
+      "scorecard_workflow.py",
+      "data.py"
     ]
   },
   "words": [
     {
       "term": "scorecard",
-      "plain": "The paper or photo card where a player writes each hole's score."
+      "plain": "The card on which a golfer writes the score of each hole."
     },
     {
       "term": "league",
-      "plain": "The season-long individual competition with standings."
+      "plain": "The season-long competition of single players, with one table."
     },
     {
       "term": "cup",
-      "plain": "A knockout tournament where winners move to the next round."
+      "plain": "A knockout: who loses a match is out."
     },
     {
       "term": "outing",
-      "plain": "A team match between the red and black teams."
+      "plain": "A day on which the red team plays the black team."
     },
     {
-      "term": "Stableford",
-      "plain": "A points scoring system where better hole scores earn more points."
+      "term": "net",
+      "plain": "A round's score after the player's handicap is taken off."
     },
     {
-      "term": "handicap",
-      "plain": "A number that adjusts scores to make players more equal."
+      "term": "admin",
+      "plain": "A club member with a secret link, who may enter and approve results."
     },
     {
       "term": "LangGraph",
-      "plain": "A workflow tool that pauses for an admin decision."
-    },
-    {
-      "term": "checkpoint",
-      "plain": "Saved paused state of a workflow."
+      "plain": "A library for step-by-step workflows that can pause and go on later."
     }
   ],
   "left_out": []
