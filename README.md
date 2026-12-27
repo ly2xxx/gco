@@ -6,6 +6,12 @@ This repository tracks the scoring, announcements, and match management for the 
 
 **New here?** [Watch how gco works](docs/explain/gco-for-everyone.mp4) (1:19, with sound), or [read the guide](docs/explain/README.md), with a diagram and first-day steps for developers.
 
+## 🎬 The 2026 season in two minutes
+
+[![Little White Ball, a golf ball in a green cap, beside the league's winners' podium](docs/season-2026/season-review.jpg)](docs/season-2026/gco-2026-season-review.mp4)
+
+[Watch the season review](docs/season-2026/gco-2026-season-review.mp4) (1:50, in Chinese with English subtitles): the league, the cup, the team days and one very rare eagle, told by a golf ball.
+
 ## 🚀 Quick Start
 
 ### Prerequisites
